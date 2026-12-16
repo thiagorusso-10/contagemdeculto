@@ -11,11 +11,22 @@ import { Login } from './pages/Login';
 import { History } from './pages/History';
 import { TeamManagement } from './pages/TeamManagement';
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+type UserRole = 'admin' | 'global_viewer' | 'campus_leader';
+
+export function ProtectedRoute({
+  children,
+  allowedRoles,
+}: {
+  children: React.ReactNode;
+  allowedRoles?: UserRole[];
+}) {
+  const { user, role, loading } = useAuth();
 
   if (loading) return <div className="dark:text-white p-4">Carregando...</div>;
   if (!user) return <Navigate to="/login" replace />;
+  if (allowedRoles && (!role || !allowedRoles.includes(role))) {
+    return <Navigate to="/" replace />;
+  }
 
   return <>{children}</>;
 }
@@ -56,12 +67,12 @@ function App() {
                   </ProtectedRoute>
                 } />
                 <Route path="/settings" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin']}>
                     <Settings />
                   </ProtectedRoute>
                 } />
                 <Route path="/team" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin']}>
                     <TeamManagement />
                   </ProtectedRoute>
                 } />

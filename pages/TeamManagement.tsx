@@ -25,14 +25,10 @@ export function TeamManagement() {
     const [updatingId, setUpdatingId] = useState<string | null>(null);
 
     useEffect(() => {
-        fetchUsers();
-    }, []);
-
-    useEffect(() => {
-        if (!loading && currentUserRole !== 'admin') {
-            // ux only
+        if (currentUserRole === 'admin') {
+            fetchUsers();
         }
-    }, [currentUserRole, loading]);
+    }, [currentUserRole]);
 
     async function fetchUsers() {
         try {
@@ -45,8 +41,8 @@ export function TeamManagement() {
         } catch (error: any) {
             console.error('Erro ao buscar usuários:', error);
 
-            if (error.message?.includes('Acesso negado') || error.code === 'PGRST202' || error.code === '42501' || error.message?.includes('function public.get_users_management() does not exist')) {
-                alert('Atenção: Você precisa rodar o script "fix_team_management_rpc.sql" no banco de dados Online (Supabase) para habilitar essa função.');
+            if (error.message?.includes('Acesso negado') || error.code === '42501') {
+                alert('Acesso negado: apenas administradores podem gerenciar a equipe.');
             } else {
                 alert('Erro ao carregar usuários: ' + (error.message || 'Erro desconhecido'));
             }
@@ -162,7 +158,7 @@ interface UserCardProps {
     user: UserData;
     campuses: any[];
     isUpdating: boolean;
-    onUpdate: (uid: string, role: string, cid: string) => void;
+    onUpdate: (uid: string, role: string | null, cid: string | null) => void;
 }
 
 const UserCard: React.FC<UserCardProps> = ({

@@ -1,12 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useStore } from '../context/StoreContext';
 import { NeoButton } from '../components/ui/NeoButton';
 import { Card } from '../components/ui/Card';
-import { ArrowLeft, Trash2, Plus, Download, FileSpreadsheet, User, Database, Users, MapPin } from 'lucide-react';
-import * as XLSX from 'xlsx';
-import { Report, Preacher } from '../types';
+import { ArrowLeft, Trash2, Plus, Download, User, Database, Users, MapPin } from 'lucide-react';
 
 export const Settings: React.FC = () => {
   const navigate = useNavigate();
@@ -19,13 +17,11 @@ export const Settings: React.FC = () => {
     addVolunteerArea,
     deleteVolunteerArea,
     reports,
-    campuses,
-    importData
+    campuses
   } = useStore();
 
   const [newPreacher, setNewPreacher] = useState('');
   const [newArea, setNewArea] = useState('');
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddPreacher = () => {
     if (newPreacher.trim()) {
@@ -77,120 +73,10 @@ export const Settings: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
-
-  // --- Import Logic ---
-  const handleImportClick = () => {
-    if (fileInputRef.current) {
-      fileInputRef.current.click();
-    }
-  };
-
-  const processImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
-      alert('A importação direta de PDF ainda é experimental. Para garantir a integridade dos dados, por favor converta seu arquivo para Excel (.xlsx) ou CSV antes de importar.');
-      e.target.value = '';
-      return;
-    }
-
-    const reader = new FileReader();
-
-    reader.onload = (evt) => {
-      try {
-        const data = evt.target?.result;
-        let jsonData: any[] = [];
-
-        if (file.name.endsWith('.csv')) {
-          const text = data as string;
-          const lines = text.split('\n');
-          const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, ''));
-
-          jsonData = lines.slice(1).filter(l => l.trim()).map(line => {
-            const values = line.split(',').map(v => v.trim().replace(/"/g, ''));
-            const obj: any = {};
-            headers.forEach((h, i) => obj[h] = values[i]);
-            return obj;
-          });
-        } else {
-          const workbook = XLSX.read(data, { type: 'binary' });
-          const sheetName = workbook.SheetNames[0];
-          const worksheet = workbook.Sheets[sheetName];
-          jsonData = XLSX.utils.sheet_to_json(worksheet);
-        }
-
-        const newReports: Report[] = [];
-        const newPreachers: Preacher[] = [];
-
-        jsonData.forEach(row => {
-          const date = row['Data'] || row['data'];
-          const time = row['Horário'] || row['Horario'] || row['time'] || '19:30';
-          const campusName = row['Campus'] || row['campus'];
-          const preacherName = row['Preletor'] || row['preletor'];
-
-          if (!date || !campusName) return;
-
-          const campus = campuses.find(c => c.name.toLowerCase() === String(campusName).toLowerCase()) || campuses[0];
-          let preacherId = preachers.find(p => p.name.toLowerCase() === String(preacherName).toLowerCase())?.id;
-
-          if (!preacherId && preacherName) {
-            const staged = newPreachers.find(p => p.name.toLowerCase() === String(preacherName).toLowerCase());
-            if (staged) {
-              preacherId = staged.id;
-            } else {
-              const newId = Date.now().toString() + Math.random().toString().substr(2, 5);
-              preacherId = newId;
-              newPreachers.push({ id: newId, name: preacherName });
-            }
-          }
-
-          if (!preacherId) preacherId = preachers[0].id;
-
-          const report: Report = {
-            id: Date.now().toString() + Math.random().toString().substr(2, 5),
-            campusId: campus.id,
-            date: date,
-            time: time,
-            preacherId: preacherId!,
-            notes: row['Observações'] || row['Observacoes'] || '',
-            attendance: {
-              adults: Number(row['Adultos']) || 0,
-              kids: Number(row['Crianças']) || Number(row['Criancas']) || 0,
-              visitors: Number(row['Visitantes']) || 0,
-              teens: Number(row['Pré-Adolescentes']) || Number(row['Pre-Adolescentes']) || 0,
-              volunteers: Number(row['Voluntários']) || Number(row['Voluntarios']) || 0,
-            },
-            volunteerBreakdown: {},
-            createdAt: Date.now()
-          };
-          newReports.push(report);
-        });
-
-        if (newReports.length > 0) {
-          importData(newReports, newPreachers);
-          alert(`${newReports.length} relatórios importados com sucesso!`);
-        } else {
-          alert('Nenhum dado válido encontrado para importar.');
-        }
-
-      } catch (error) {
-        console.error(error);
-        alert('Erro ao processar arquivo. Verifique o formato.');
-      }
-    };
-
-    if (file.name.endsWith('.csv')) {
-      reader.readAsText(file);
-    } else {
-      reader.readAsBinaryString(file);
-    }
-    e.target.value = '';
+    URL.revokeObjectURL(url);
   };
 
   const inputClasses = "flex-1 p-2.5 rounded-l-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all text-sm font-medium";
-  const addButtonClasses = "bg-primary text-white px-4 rounded-r-xl font-bold hover:bg-primary-hover transition-colors flex items-center justify-center";
 
   return (
     <div className="min-h-screen p-6 pb-24 space-y-8 bg-primary-bg dark:bg-slate-900 transition-colors duration-300">
@@ -237,30 +123,12 @@ export const Settings: React.FC = () => {
           <h2 className="text-sm font-bold text-pop-yellow uppercase tracking-wider mb-4 flex items-center gap-2">
             <Database size={16} /> Dados
           </h2>
-          <p className="text-sm text-text-muted dark:text-slate-400 mb-4">Exporte seus dados para backup ou importe relatórios antigos.</p>
+          <p className="text-sm text-text-muted dark:text-slate-400 mb-4">Exporte seus dados em CSV para backup ou análise externa.</p>
 
           <div className="grid grid-cols-1 gap-3">
             <NeoButton onClick={handleExportCSV} icon={<Download size={18} />} className="w-full justify-start pl-6" variant="secondary">
               EXPORTAR CSV
             </NeoButton>
-
-            <div className="relative">
-              <input
-                type="file"
-                ref={fileInputRef}
-                onChange={processImport}
-                accept=".csv, .xlsx, .pdf"
-                className="hidden"
-              />
-              <NeoButton
-                onClick={handleImportClick}
-                variant="secondary"
-                icon={<FileSpreadsheet size={18} />}
-                className="w-full justify-start pl-6"
-              >
-                IMPORTAR (EXCEL / PDF)
-              </NeoButton>
-            </div>
           </div>
         </Card>
       </section>

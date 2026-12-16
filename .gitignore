@@ -24,3 +24,19 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+auth.txt
+env_key.txt
+env_url.txt
+emergency_disable_security.sql
+
+# Build & deploy logs
+build_error.log
+build_full.log
+build-output.txt
+build_log_utf8.txt
+deploy_log.txt

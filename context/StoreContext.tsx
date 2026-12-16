@@ -11,7 +11,6 @@ interface StoreContextType extends AppState {
   deletePreacher: (id: string) => Promise<void>;
   addVolunteerArea: (name: string) => void;
   deleteVolunteerArea: (id: string) => void;
-  importData: (reports: Report[], preachers: Preacher[]) => void;
   refreshData: () => Promise<void>;
   loading: boolean;
 }
@@ -122,10 +121,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [user]);
 
   const addReport = async (report: Report) => {
-    if (!user) return;
-
-    // Optimistic update
-    setState(prev => ({ ...prev, reports: [report, ...prev.reports] }));
+    if (!user) throw new Error('Usuário não autenticado.');
 
     const dbPayload = {
       campus_id: report.campusId,
@@ -145,25 +141,29 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const { data, error } = await supabase.from('reports').insert(dbPayload).select();
 
     if (error) {
-      console.error("Error adding report", error);
-      fetchData();
-    } else if (data) {
-      const realId = data[0].id;
-      const realCreatedAt = new Date(data[0].created_at).getTime();
+      console.error("Error adding report:", error);
+      throw new Error(
+        error.code === '42501'
+          ? 'Sem permissão para salvar. Verifique seu perfil de acesso com o administrador.'
+          : `Erro ao salvar relatório: ${error.message}`
+      );
+    }
+
+    if (data && data.length > 0) {
+      const saved = data[0];
+      const savedReport: Report = {
+        ...report,
+        id: saved.id,
+        createdAt: new Date(saved.created_at).getTime(),
+      };
       setState(prev => ({
         ...prev,
-        reports: prev.reports.map(r => r.id === report.id ? { ...r, id: realId, createdAt: realCreatedAt } : r)
+        reports: [savedReport, ...prev.reports]
       }));
     }
   };
 
   const updateReport = async (updatedReport: Report) => {
-    // Optimistic
-    setState(prev => ({
-      ...prev,
-      reports: prev.reports.map(r => r.id === updatedReport.id ? updatedReport : r)
-    }));
-
     const dbPayload = {
       campus_id: updatedReport.campusId,
       date: updatedReport.date,
@@ -180,9 +180,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const { error } = await supabase.from('reports').update(dbPayload).eq('id', updatedReport.id);
     if (error) {
-      console.error("Error updating report", error);
-      fetchData();
+      console.error("Error updating report:", error);
+      throw new Error(
+        error.code === '42501'
+          ? 'Sem permissão para editar. Verifique seu perfil de acesso com o administrador.'
+          : `Erro ao atualizar relatório: ${error.message}`
+      );
     }
+
+    // Atualiza estado local somente após sucesso no banco
+    setState(prev => ({
+      ...prev,
+      reports: prev.reports.map(r => r.id === updatedReport.id ? updatedReport : r)
+    }));
   };
 
   const deleteReport = async (id: string) => {
@@ -264,11 +274,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
-  const importData = (newReports: Report[], newPreachers: Preacher[]) => {
-    // Import not fully implemented for DB yet. Would need batched inserts.
-    console.warn("Import not fully implemented for Supabase yet");
-  };
-
   return (
     <StoreContext.Provider value={{
       ...state,
@@ -279,7 +284,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       deletePreacher,
       addVolunteerArea,
       deleteVolunteerArea,
-      importData,
       refreshData: fetchData,
       loading
     }}>
