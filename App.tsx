@@ -12,6 +12,7 @@ import { Login } from './pages/Login';
 import { History } from './pages/History';
 import { TeamManagement } from './pages/TeamManagement';
 import { VolunteerPortal } from './pages/VolunteerPortal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { UserRole } from './types';
 
 export function ProtectedRoute({
@@ -60,63 +61,65 @@ export function ProtectedRoute({
 
 function App() {
   return (
-    <HashRouter>
-      <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <StoreProvider>
-            <div className="font-sans antialiased text-text-main dark:text-gray-100 bg-primary-bg dark:bg-slate-900 min-h-screen transition-colors duration-300">
-              <Routes>
-                <Route path="/login" element={<Login />} />
+    <ErrorBoundary>
+      <HashRouter>
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <StoreProvider>
+              <div className="font-sans antialiased text-text-main dark:text-gray-100 bg-primary-bg dark:bg-slate-900 min-h-screen transition-colors duration-300">
+                <Routes>
+                  <Route path="/login" element={<Login />} />
 
-                <Route path="/" element={
-                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
-                    <Dashboard />
-                  </ProtectedRoute>
-                } />
-                <Route path="/history" element={
-                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
-                    <History />
-                  </ProtectedRoute>
-                } />
-                <Route path="/campus/:id" element={
-                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
-                    <CampusDetails />
-                  </ProtectedRoute>
-                } />
-                <Route path="/volunteers" element={
-                  <ProtectedRoute allowedRoles={['volunteer_coordinator']}>
-                    <VolunteerPortal />
-                  </ProtectedRoute>
-                } />
-                <Route path="/report/new" element={
-                  <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
-                    <ReportForm />
-                  </ProtectedRoute>
-                } />
-                <Route path="/report/edit/:id" element={
-                  <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
-                    <ReportForm />
-                  </ProtectedRoute>
-                } />
-                <Route path="/settings" element={
-                  <ProtectedRoute allowedRoles={['admin']}>
-                    <Settings />
-                  </ProtectedRoute>
-                } />
-                <Route path="/team" element={
-                  <ProtectedRoute allowedRoles={['admin']}>
-                    <TeamManagement />
-                  </ProtectedRoute>
-                } />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </div>
-            </StoreProvider>
-          </AuthProvider>
-        </ToastProvider>
-      </ThemeProvider>
-    </HashRouter>
+                  <Route path="/" element={
+                    <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
+                      <Dashboard />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/history" element={
+                    <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
+                      <History />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/campus/:id" element={
+                    <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
+                      <CampusDetails />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/volunteers" element={
+                    <ProtectedRoute allowedRoles={['volunteer_coordinator']}>
+                      <VolunteerPortal />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/report/new" element={
+                    <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
+                      <ReportForm />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/report/edit/:id" element={
+                    <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
+                      <ReportForm />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/settings" element={
+                    <ProtectedRoute allowedRoles={['admin']}>
+                      <Settings />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="/team" element={
+                    <ProtectedRoute allowedRoles={['admin']}>
+                      <TeamManagement />
+                    </ProtectedRoute>
+                  } />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </div>
+              </StoreProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </HashRouter>
+    </ErrorBoundary>
   );
 }
 

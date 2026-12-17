@@ -1,69 +1,143 @@
 import React from 'react';
-import { TrendingUp, TrendingDown, Users, UserPlus, Calendar } from 'lucide-react';
-
-interface SummaryData {
-    thisWeekTotal: number;
-    lastWeekTotal: number;
-    thisWeekVisitors: number;
-}
+import { TrendingUp, TrendingDown, Users, UserPlus, HeartHandshake, BarChart3 } from 'lucide-react';
+import { ExecutiveSummary } from '../../lib/analytics';
 
 interface ExecutiveSummaryCardsProps {
-    data: SummaryData;
+  summary: ExecutiveSummary;
+  activeDateLabel: string | null;
+  previousDateLabel: string | null;
 }
 
-export const ExecutiveSummaryCards: React.FC<ExecutiveSummaryCardsProps> = ({ data }) => {
-    const { thisWeekTotal, lastWeekTotal, thisWeekVisitors } = data;
+export const ExecutiveSummaryCards: React.FC<ExecutiveSummaryCardsProps> = ({
+  summary,
+  activeDateLabel,
+  previousDateLabel,
+}) => {
+  const {
+    activeTotal,
+    growthPercent,
+    averageTotal,
+    vsAveragePercent,
+    peakTotal,
+    peakDateLabel,
+    visitors,
+    volunteers,
+    visitorPercent,
+    volunteerPercent,
+  } = summary;
 
-    // Calculate growth percentage
-    const growthPercent = lastWeekTotal > 0
-        ? Math.round(((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100)
-        : 0;
+  const fmt = (n: number) => n.toLocaleString('pt-BR');
+  const fmtPct = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-    const isGrowing = growthPercent >= 0;
-
-    // Visitor percentage
-    const visitorPercent = thisWeekTotal > 0
-        ? ((thisWeekVisitors / thisWeekTotal) * 100).toFixed(1)
-        : '0';
-
-    return (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-
-            {/* Card 1: This Week Total */}
-            <div className="bg-gradient-to-br from-cyan-500 to-cyan-600 rounded-2xl p-5 text-white shadow-lg">
-                <div className="flex items-center gap-2 mb-2 opacity-90">
-                    <Calendar size={18} />
-                    <span className="text-sm font-semibold uppercase tracking-wide">Esta Semana</span>
-                </div>
-                <div className="text-4xl font-black tracking-tight">{thisWeekTotal.toLocaleString('pt-BR')}</div>
-                <div className="text-sm opacity-80 mt-1">pessoas nos cultos</div>
-            </div>
-
-            {/* Card 2: Growth */}
-            <div className={`rounded-2xl p-5 text-white shadow-lg ${isGrowing
-                    ? 'bg-gradient-to-br from-emerald-500 to-emerald-600'
-                    : 'bg-gradient-to-br from-red-500 to-red-600'
-                }`}>
-                <div className="flex items-center gap-2 mb-2 opacity-90">
-                    {isGrowing ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
-                    <span className="text-sm font-semibold uppercase tracking-wide">Crescimento</span>
-                </div>
-                <div className="text-4xl font-black tracking-tight">
-                    {isGrowing ? '+' : ''}{growthPercent}%
-                </div>
-                <div className="text-sm opacity-80 mt-1">vs semana passada</div>
-            </div>
-
-            {/* Card 3: Visitors */}
-            <div className="bg-gradient-to-br from-amber-500 to-orange-500 rounded-2xl p-5 text-white shadow-lg">
-                <div className="flex items-center gap-2 mb-2 opacity-90">
-                    <UserPlus size={18} />
-                    <span className="text-sm font-semibold uppercase tracking-wide">Visitantes</span>
-                </div>
-                <div className="text-4xl font-black tracking-tight">{thisWeekVisitors}</div>
-                <div className="text-sm opacity-80 mt-1">{visitorPercent}% do total</div>
-            </div>
-
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-5">
+      {/* 1. Público do Culto Selecionado */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#F8FAFC] dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/80 shadow-sm">
+        <div className="h-1 w-full bg-gradient-to-r from-cyan-400 to-sky-500" />
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Público · {activeDateLabel || '--/--'}
+            </span>
+            <Users size={15} className="text-cyan-600 dark:text-cyan-400 shrink-0" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-none">
+            {fmt(activeTotal)}
+          </div>
+          <div className="mt-2.5 min-h-[20px] flex items-center">
+            {growthPercent !== null && previousDateLabel ? (
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-bold tabular-nums ${
+                  growthPercent >= 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {growthPercent >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
+                {growthPercent >= 0 ? '+' : ''}
+                {growthPercent}% vs {previousDateLabel}
+              </span>
+            ) : (
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Sem culto anterior
+              </span>
+            )}
+          </div>
         </div>
-    );
+      </div>
+
+      {/* 2. Média do Período + Recorde */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#F8FAFC] dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/80 shadow-sm">
+        <div className="h-1 w-full bg-gradient-to-r from-indigo-400 to-violet-500" />
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Média do Período
+            </span>
+            <BarChart3 size={15} className="text-indigo-600 dark:text-indigo-400 shrink-0" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-none">
+            {fmt(averageTotal)}
+          </div>
+          <div className="mt-2.5 text-xs text-slate-600 dark:text-slate-300 tabular-nums leading-snug">
+            {vsAveragePercent !== null && (
+              <span
+                className={`font-bold mr-1.5 ${
+                  vsAveragePercent >= 0
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                }`}
+              >
+                {vsAveragePercent >= 0 ? '+' : ''}
+                {vsAveragePercent}% vs média
+              </span>
+            )}
+            {peakDateLabel && (
+              <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Recorde: <strong className="text-slate-700 dark:text-slate-200">{fmt(peakTotal)}</strong> ({peakDateLabel})
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Visitantes */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#F8FAFC] dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/80 shadow-sm">
+        <div className="h-1 w-full bg-gradient-to-r from-amber-400 to-orange-500" />
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Visitantes
+            </span>
+            <UserPlus size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-amber-600 dark:text-amber-300 leading-none">
+            {fmt(visitors)}
+          </div>
+          <div className="mt-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+            {fmtPct(visitorPercent)}% do público
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Voluntários */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#F8FAFC] dark:bg-slate-800/85 border border-slate-200/90 dark:border-slate-700/80 shadow-sm">
+        <div className="h-1 w-full bg-gradient-to-r from-emerald-400 to-teal-500" />
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Voluntários
+            </span>
+            <HeartHandshake size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+          </div>
+          <div className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-emerald-700 dark:text-emerald-300 leading-none">
+            {fmt(volunteers)}
+          </div>
+          <div className="mt-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums">
+            {fmtPct(volunteerPercent)}% servindo
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 };

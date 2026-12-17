@@ -1,186 +1,267 @@
-import React, { useMemo, useState } from 'react';
-import { X, BarChart3, Eye } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, TrendingUp, AlertCircle, Building2, ChevronDown } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { buildExecutiveAnalytics, AnalyticsPeriod } from '../../lib/analytics';
 import { ExecutiveSummaryCards } from './ExecutiveSummaryCards';
-import { WeeklyTrendChart, WeeklyDataPoint } from './WeeklyTrendChart';
-import { DemographicsPie } from './DemographicsPie';
+import { WeeklyTrendChart } from './WeeklyTrendChart';
+import { CompositionPanel } from './CompositionPanel';
+import { CampusComparisonPanel } from './CampusComparisonPanel';
 import { NeoButton } from '../ui/NeoButton';
 
 interface AnalyticsModalProps {
-    isOpen: boolean;
-    onClose: () => void;
-    campusId?: string;
+  isOpen: boolean;
+  onClose: () => void;
+  campusId?: string;
 }
 
-export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({ isOpen, onClose, campusId }) => {
-    const { reports } = useStore();
-    const [selectedBarIndex, setSelectedBarIndex] = useState<number | null>(null);
+const PERIOD_OPTIONS: Array<{ value: AnalyticsPeriod; label: string }> = [
+  { value: '8', label: '8 cultos' },
+  { value: '12', label: '3 meses' },
+  { value: 'all', label: 'Tudo' },
+];
 
-    const analyticsData = useMemo(() => {
-        let filtered = reports;
-        if (campusId) {
-            filtered = reports.filter(r => r.campusId === campusId);
-        }
-        if (filtered.length === 0) {
-            return {
-                summary: { thisWeekTotal: 0, lastWeekTotal: 0, thisWeekVisitors: 0 },
-                dailyTrend: [],
-            };
-        }
+export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
+  isOpen,
+  onClose,
+  campusId,
+}) => {
+  const { reports, campuses } = useStore();
+  const isCampusLocked = Boolean(campusId);
 
-        // Group reports by DATE (not week)
-        const dailyData: Record<string, { total: number; visitors: number }> = {};
+  const [selectedCampusId, setSelectedCampusId] = useState<string>(campusId ?? '');
+  const [period, setPeriod] = useState<AnalyticsPeriod>('8');
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-        filtered.forEach(r => {
-            if (!dailyData[r.date]) {
-                dailyData[r.date] = { total: 0, visitors: 0 };
-            }
+  useEffect(() => {
+    if (campusId) {
+      setSelectedCampusId(campusId);
+      setSelectedDate(null);
+    }
+  }, [campusId]);
 
-            const total = r.attendance.adults + r.attendance.kids + r.attendance.visitors + r.attendance.teens + r.attendance.volunteers;
-            dailyData[r.date].total += total;
-            dailyData[r.date].visitors += r.attendance.visitors;
-        });
+  const effectiveCampusId = isCampusLocked ? campusId : selectedCampusId || undefined;
 
-        // Sort dates and take last 8
-        const sortedDates = Object.keys(dailyData).sort();
-        const recentDates = sortedDates.slice(-8);
+  const analytics = useMemo(
+    () =>
+      buildExecutiveAnalytics({
+        reports,
+        campuses,
+        selectedCampusId: effectiveCampusId,
+        period,
+        selectedDate,
+      }),
+    [reports, campuses, effectiveCampusId, period, selectedDate]
+  );
 
-        // Build daily trend with Brazilian date format
-        const dailyTrend: WeeklyDataPoint[] = recentDates.map((dateStr, index) => {
-            const [year, month, day] = dateStr.split('-');
-            return {
-                date: `${day}/${month}`,
-                fullDate: dateStr,
-                total: dailyData[dateStr].total,
-                visitors: dailyData[dateStr].visitors,
-                index
-            };
-        });
-
-        // Calculate this week vs last week
-        const today = new Date();
-        const oneWeekAgo = new Date(today);
-        oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-        const twoWeeksAgo = new Date(today);
-        twoWeeksAgo.setDate(twoWeeksAgo.getDate() - 14);
-
-        let thisWeekTotal = 0, thisWeekVisitors = 0, lastWeekTotal = 0;
-
-        Object.entries(dailyData).forEach(([dateStr, data]) => {
-            const date = new Date(dateStr);
-            if (date >= oneWeekAgo) {
-                thisWeekTotal += data.total;
-                thisWeekVisitors += data.visitors;
-            } else if (date >= twoWeeksAgo && date < oneWeekAgo) {
-                lastWeekTotal += data.total;
-            }
-        });
-
-        // If no recent data, use all data
-        if (thisWeekTotal === 0 && sortedDates.length > 0) {
-            const latest = sortedDates[sortedDates.length - 1];
-            thisWeekTotal = dailyData[latest].total;
-            thisWeekVisitors = dailyData[latest].visitors;
-            if (sortedDates.length >= 2) {
-                const secondLatest = sortedDates[sortedDates.length - 2];
-                lastWeekTotal = dailyData[secondLatest].total;
-            }
-        }
-
-        return {
-            summary: { thisWeekTotal, lastWeekTotal, thisWeekVisitors },
-            dailyTrend,
-        };
-    }, [reports, campusId]);
-
-    // Get pie data based on selection
-    const pieData = useMemo(() => {
-        if (selectedBarIndex !== null && analyticsData.dailyTrend[selectedBarIndex]) {
-            const selected = analyticsData.dailyTrend[selectedBarIndex];
-            return {
-                visitors: selected.visitors,
-                regulars: selected.total - selected.visitors,
-                label: `Culto ${selected.date}`
-            };
-        }
-
-        // Default: latest or sum
-        if (analyticsData.dailyTrend.length > 0) {
-            const latest = analyticsData.dailyTrend[analyticsData.dailyTrend.length - 1];
-            return {
-                visitors: latest.visitors,
-                regulars: latest.total - latest.visitors,
-                label: `Culto ${latest.date}`
-            };
-        }
-
-        return { visitors: 0, regulars: 0, label: 'Sem dados' };
-    }, [selectedBarIndex, analyticsData.dailyTrend]);
-
-    const handleBarClick = (data: WeeklyDataPoint) => {
-        setSelectedBarIndex(data.index);
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+      }
     };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
-    if (!isOpen) return null;
+  if (!isOpen) return null;
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="w-full max-w-4xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+  const activeCampusName = effectiveCampusId
+    ? campuses.find(c => c.id === effectiveCampusId)?.name || 'Campus selecionado'
+    : 'Todos os campus';
 
-                {/* Header - Changed to "Visão Geral" */}
-                <div className="flex items-center justify-between p-6 border-b border-gray-100 dark:border-slate-800 bg-gradient-to-r from-slate-700 to-slate-800 text-white">
-                    <div className="flex items-center gap-3">
-                        <div className="bg-white/20 p-2 rounded-xl">
-                            <Eye size={24} />
-                        </div>
-                        <div>
-                            <h2 className="text-xl font-black uppercase tracking-tight">Visão Geral</h2>
-                            <p className="text-sm opacity-80">Acompanhamento de presença</p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="p-2 hover:bg-white/20 rounded-full transition-colors"
-                    >
-                        <X size={24} />
-                    </button>
-                </div>
+  const handleCampusChange = (nextCampusId: string) => {
+    if (isCampusLocked) return;
+    setSelectedCampusId(nextCampusId);
+    setSelectedDate(null);
+  };
 
-                {/* Content */}
-                <div className="flex-1 overflow-y-auto p-6 bg-gray-50 dark:bg-slate-900/50">
+  const handlePeriodChange = (nextPeriod: AnalyticsPeriod) => {
+    setPeriod(nextPeriod);
+    setSelectedDate(null);
+  };
 
-                    {/* Executive Summary Cards */}
-                    <ExecutiveSummaryCards data={analyticsData.summary} />
-
-                    {/* Charts Grid */}
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                        {/* Daily Trend (2 cols) */}
-                        <div className="lg:col-span-2">
-                            <WeeklyTrendChart
-                                data={analyticsData.dailyTrend}
-                                onBarClick={handleBarClick}
-                                selectedIndex={selectedBarIndex}
-                            />
-                        </div>
-
-                        {/* Demographics Pie */}
-                        <div className="space-y-3">
-                            {/* Selected context */}
-                            <div className="bg-white dark:bg-slate-800 rounded-xl p-3 border border-gray-100 dark:border-slate-700 text-center">
-                                <div className="text-xs font-bold text-text-muted dark:text-slate-400 uppercase">Exibindo</div>
-                                <div className="text-lg font-black text-primary">{pieData.label}</div>
-                            </div>
-                            <DemographicsPie data={{ visitors: pieData.visitors, regulars: pieData.regulars }} />
-                        </div>
-                    </div>
-
-                </div>
-
-                {/* Footer */}
-                <div className="p-4 border-t border-gray-100 dark:border-slate-700 bg-white dark:bg-slate-900 flex justify-end">
-                    <NeoButton onClick={onClose} size="md">Fechar</NeoButton>
-                </div>
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Visão Geral"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in duration-200"
+    >
+      <div className="w-full max-w-5xl bg-[#EEF4F8] dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+        {/* Header Executivo */}
+        <div className="bg-[#F8FAFC] dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 px-5 sm:px-6 py-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-cyan-500/15 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 flex items-center justify-center shrink-0">
+                <TrendingUp size={20} strokeWidth={2.5} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+                  Visão Geral · {activeCampusName}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Acompanhamento executivo de presença e saúde da igreja
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Fechar análise"
+              className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          {/* Barra de Filtros */}
+          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            {!isCampusLocked && campuses.length > 0 ? (
+              <div className="relative flex items-center sm:min-w-[230px]">
+                <Building2
+                  size={15}
+                  className="absolute left-3 text-slate-400 pointer-events-none"
+                />
+                <select
+                  aria-label="Filtrar por campus"
+                  value={selectedCampusId}
+                  onChange={(e) => handleCampusChange(e.target.value)}
+                  className="w-full h-9 py-0 pl-9 pr-9 appearance-none rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold leading-9 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 cursor-pointer"
+                >
+                  <option value="">Todos os campus</option>
+                  {campuses.map((campus) => (
+                    <option key={campus.id} value={campus.id}>
+                      {campus.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={15}
+                  className="absolute right-3 text-slate-400 pointer-events-none"
+                />
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {/* Controle Segmentado de Período */}
+            <div
+              role="group"
+              aria-label="Período da análise"
+              className="inline-flex rounded-xl bg-slate-200/70 dark:bg-slate-800 p-1 border border-slate-200/80 dark:border-slate-700/80 self-start sm:self-auto"
+            >
+              {PERIOD_OPTIONS.map((opt) => {
+                const isActive = period === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => handlePeriodChange(opt.value)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      isActive
+                        ? 'bg-white dark:bg-slate-700 text-cyan-700 dark:text-cyan-300 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
-    );
+
+        {/* Conteúdo */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          {!analytics.hasData ? (
+            <div className="rounded-2xl bg-[#F8FAFC] dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 p-10 text-center">
+              <p className="text-base font-bold text-slate-700 dark:text-slate-200">
+                Ainda não há cultos lançados para este filtro.
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Selecione outro campus ou aguarde o primeiro lançamento.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Aviso discreto quando houver campus pendente na data ativa */}
+              {!effectiveCampusId && analytics.pendingCampuses.length > 0 && (
+                <div className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 px-4 py-2.5 flex items-center gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <AlertCircle size={15} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    <strong>
+                      {analytics.submittedCampusCount} de {analytics.totalCampusCount} campus
+                    </strong>{' '}
+                    lançados em {analytics.activeDateLabel} · Pendente:{' '}
+                    {analytics.pendingCampuses.map(c => c.name).join(', ')}
+                  </span>
+                </div>
+              )}
+
+              {/* 4 KPIs Executivos */}
+              <ExecutiveSummaryCards
+                summary={analytics.summary}
+                activeDateLabel={analytics.activeDateLabel}
+                previousDateLabel={analytics.previousDateLabel}
+              />
+
+              {/* Gráfico de Evolução + Composição Real */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="lg:col-span-2">
+                  <WeeklyTrendChart
+                    data={analytics.trend}
+                    averageTotal={analytics.summary.averageTotal}
+                    activeDate={analytics.activeDate}
+                    isLatestSelected={analytics.isLatestSelected}
+                    onSelectDate={(isoDate) => setSelectedDate(isoDate)}
+                    onResetDate={() => setSelectedDate(null)}
+                  />
+                </div>
+
+                <div>
+                  <CompositionPanel
+                    summary={analytics.summary}
+                    shiftSplit={analytics.shiftSplit}
+                    activeDateLabel={analytics.activeDateLabel}
+                  />
+                </div>
+              </div>
+
+              {/* Comparativo por Campus (visão global) */}
+              {!effectiveCampusId && (
+                <CampusComparisonPanel
+                  items={analytics.campusComparison}
+                  activeDateLabel={analytics.activeDateLabel}
+                  onSelectCampus={(id) => handleCampusChange(id)}
+                />
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Rodapé */}
+        <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-900 flex items-center justify-between gap-3">
+          {!isCampusLocked && effectiveCampusId ? (
+            <button
+              type="button"
+              onClick={() => handleCampusChange('')}
+              className="text-xs font-bold text-cyan-700 dark:text-cyan-300 hover:underline"
+            >
+              ← Ver todos os campus
+            </button>
+          ) : (
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              {analytics.trend.length} {analytics.trend.length === 1 ? 'data analisada' : 'datas analisadas'}
+            </span>
+          )}
+          <NeoButton onClick={onClose} size="md">
+            Fechar
+          </NeoButton>
+        </div>
+      </div>
+    </div>
+  );
 };

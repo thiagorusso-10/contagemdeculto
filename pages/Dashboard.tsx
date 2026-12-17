@@ -28,10 +28,18 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { WhatsNewModal } from '../components/WhatsNewModal';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { lazyWithRetry } from '../lib/lazyWithRetry';
 
-const AnalyticsModal = React.lazy(() =>
-  import('../components/charts/AnalyticsModal').then(m => ({ default: m.AnalyticsModal }))
-);
+const loadAnalyticsModal = () =>
+  import('../components/charts/AnalyticsModal').then(m => ({ default: m.AnalyticsModal }));
+
+const AnalyticsModal = lazyWithRetry(loadAnalyticsModal, 'analytics-modal');
+
+const preloadAnalytics = () => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  loadAnalyticsModal().catch(() => {});
+};
 
 export const Dashboard: React.FC = () => {
   const { campuses, reports } = useStore();
@@ -98,6 +106,14 @@ export const Dashboard: React.FC = () => {
   const canViewAnalytics = role === 'admin' || role === 'global_viewer' || role === 'campus_leader';
   const analyticsCampusId = (role === 'campus_leader' && assignedCampusId) ? assignedCampusId : undefined;
 
+  useEffect(() => {
+    if (!canViewAnalytics) return;
+    const timer = window.setTimeout(() => {
+      preloadAnalytics();
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [canViewAnalytics]);
+
   const handleCopyWhatsApp = async () => {
     if (!whatsAppText) return;
     let copied = false;
@@ -141,15 +157,36 @@ export const Dashboard: React.FC = () => {
       {/* Pop-up de novidades (exibido 1 vez por versão para todos os usuários) */}
       <WhatsNewModal />
 
-      {/* Analytics Modal (carregado sob demanda para reduzir bundle inicial) */}
+      {/* Analytics Modal (carregado sob demanda com retry automático e ErrorBoundary local) */}
       {showAnalytics && (
-        <Suspense fallback={null}>
-          <AnalyticsModal
-            isOpen={showAnalytics}
-            onClose={() => setShowAnalytics(false)}
-            campusId={analyticsCampusId}
-          />
-        </Suspense>
+        <ErrorBoundary
+          inline
+          fallbackTitle="Não foi possível carregar a análise detalhada."
+          onReset={() => setShowAnalytics(false)}
+        >
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                aria-live="polite"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+              >
+                <div className="rounded-3xl bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 px-8 py-6 shadow-2xl flex items-center gap-4">
+                  <div className="w-6 h-6 rounded-full border-2 border-cyan-500 border-t-transparent animate-spin" />
+                  <span className="text-sm font-bold text-slate-800 dark:text-white">
+                    Carregando análise...
+                  </span>
+                </div>
+              </div>
+            }
+          >
+            <AnalyticsModal
+              isOpen={showAnalytics}
+              onClose={() => setShowAnalytics(false)}
+              campusId={analyticsCampusId}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Header */}
@@ -170,6 +207,8 @@ export const Dashboard: React.FC = () => {
             {canViewAnalytics && (
               <button
                 onClick={() => setShowAnalytics(true)}
+                onMouseEnter={preloadAnalytics}
+                onFocus={preloadAnalytics}
                 className="w-10 h-10 flex items-center justify-center rounded-xl bg-cyan-50 dark:bg-cyan-900/20 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-900/40 hover:shadow-md transition-all duration-200"
                 title="Análise Geral"
               >
@@ -286,6 +325,8 @@ export const Dashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowAnalytics(true)}
+                    onMouseEnter={preloadAnalytics}
+                    onFocus={preloadAnalytics}
                     className="hidden md:inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-bold uppercase tracking-wider bg-cyan-100/80 hover:bg-cyan-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-cyan-900 dark:text-cyan-100 border border-cyan-200 dark:border-white/15 transition-colors"
                   >
                     <TrendingUp size={16} />
