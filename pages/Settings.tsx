@@ -39,11 +39,12 @@ export const Settings: React.FC = () => {
 
   // --- Export Logic ---
   const handleExportCSV = () => {
-    const header = ['Data', 'Horário', 'Campus', 'Preletor', 'Adultos', 'Crianças', 'Visitantes', 'Pré-Adolescentes', 'Voluntários', 'Total', 'Observações'];
+    const header = ['Data', 'Horário', 'Campus', 'Preletor', 'Adultos', 'INA KIDS', 'Visitantes', 'Voluntários', 'Total', 'Observações'];
     const rows = reports.map(r => {
       const campusName = campuses.find(c => c.id === r.campusId)?.name || 'Desconhecido';
       const preacherName = preachers.find(p => p.id === r.preacherId)?.name || 'Desconhecido';
-      const total = r.attendance.adults + r.attendance.kids + r.attendance.visitors + r.attendance.teens + r.attendance.volunteers;
+      const inaKidsTotal = (r.attendance.kids || 0) + (r.attendance.teens || 0);
+      const total = r.attendance.adults + inaKidsTotal + r.attendance.visitors + r.attendance.volunteers;
 
       return [
         r.date,
@@ -51,9 +52,8 @@ export const Settings: React.FC = () => {
         campusName,
         preacherName,
         r.attendance.adults,
-        r.attendance.kids,
+        inaKidsTotal,
         r.attendance.visitors,
-        r.attendance.teens,
         r.attendance.volunteers,
         total,
         `"${r.notes.replace(/"/g, '""')}"`

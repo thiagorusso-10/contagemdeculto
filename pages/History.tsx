@@ -4,8 +4,10 @@ import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
 import { NeoButton } from '../components/ui/NeoButton';
 import { Card } from '../components/ui/Card';
+import { ReportDetailsModal } from '../components/ReportDetailsModal';
 import { ArrowLeft, Calendar, ChevronDown, Users, User, Sun, Moon } from 'lucide-react';
 import { formatServiceTime, getCampusColorBg } from '../lib/utils';
+import { Report } from '../types';
 
 const MONTHS_PT = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -15,11 +17,12 @@ const MONTHS_PT = [
 export const History: React.FC = () => {
     const navigate = useNavigate();
     const { reports, campuses, preachers } = useStore();
-    const { assignedCampusId } = useAuth();
+    const { assignedCampusId, role } = useAuth();
 
     const [expandedYear, setExpandedYear] = useState<string | null>(null);
     const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
     const [expandedDate, setExpandedDate] = useState<string | null>(null);
+    const [selectedReport, setSelectedReport] = useState<Report | null>(null);
 
     // Group reports by Year → Month → Date
     const historyData = useMemo(() => {
@@ -204,7 +207,13 @@ export const History: React.FC = () => {
                                                                                     const isMorning = timeLabel.includes('MANHÃ');
 
                                                                                     return (
-                                                                                        <Card key={report.id} accentColor={accentClass} className="hover:bg-gray-50/50 dark:hover:bg-slate-700/30">
+                                                                                        <Card
+                                                                                            key={report.id}
+                                                                                            accentColor={accentClass}
+                                                                                            interactive
+                                                                                            className="hover:bg-gray-50/50 dark:hover:bg-slate-700/30"
+                                                                                        >
+                                                                                            <div onClick={() => setSelectedReport(report)}>
                                                                                             <div className="flex justify-between items-start mb-4 gap-4">
                                                                                                 <div className="flex-1">
                                                                                                     <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -229,12 +238,11 @@ export const History: React.FC = () => {
                                                                                                 </div>
                                                                                             </div>
 
-                                                                                            <div className="pt-3 border-t border-gray-100 dark:border-slate-700 grid grid-cols-5 gap-2">
+                                                                                            <div className="pt-3 border-t border-gray-100 dark:border-slate-700 grid grid-cols-4 gap-2">
                                                                                                 {[
                                                                                                     { label: 'Adultos', val: report.attendance.adults, color: 'text-primary' },
-                                                                                                    { label: 'Crianças', val: report.attendance.kids, color: 'text-pop-pink' },
+                                                                                                    { label: 'INA KIDS', val: (report.attendance.kids || 0) + (report.attendance.teens || 0), color: 'text-pop-pink' },
                                                                                                     { label: 'Visitas', val: report.attendance.visitors, color: 'text-pop-yellow' },
-                                                                                                    { label: 'Pré', val: report.attendance.teens, color: 'text-pop-purple' },
                                                                                                     { label: 'Volunt.', val: report.attendance.volunteers, color: 'text-cta' },
                                                                                                 ].map((stat, idx) => (
                                                                                                     <div key={idx} className="flex flex-col items-center bg-gray-50 dark:bg-slate-900/50 p-1.5 rounded-lg border border-gray-100/50 dark:border-slate-700/50">
@@ -242,6 +250,7 @@ export const History: React.FC = () => {
                                                                                                         <span className={`font-bold text-lg leading-none ${stat.color}`}>{stat.val}</span>
                                                                                                     </div>
                                                                                                 ))}
+                                                                                            </div>
                                                                                             </div>
                                                                                         </Card>
                                                                                     );
@@ -263,6 +272,22 @@ export const History: React.FC = () => {
                     })
                 )}
             </section>
+
+            <ReportDetailsModal
+                report={selectedReport}
+                campusName={selectedReport ? getCampusName(selectedReport.campusId) : ''}
+                preacherName={selectedReport ? getPreacherName(selectedReport.preacherId) : ''}
+                accentClass={selectedReport ? getCampusColorBg(getCampusName(selectedReport.campusId)) : 'bg-primary'}
+                canEdit={
+                    !!selectedReport &&
+                    (role === 'admin' || (role === 'campus_leader' && assignedCampusId === selectedReport.campusId))
+                }
+                onClose={() => setSelectedReport(null)}
+                onEdit={(reportId) => {
+                    setSelectedReport(null);
+                    navigate(`/report/edit/${reportId}`);
+                }}
+            />
         </div>
     );
 };

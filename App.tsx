@@ -3,6 +3,7 @@ import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { StoreProvider } from './context/StoreContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { ToastProvider } from './context/ToastContext';
 import { Dashboard } from './pages/Dashboard';
 import { CampusDetails } from './pages/CampusDetails';
 import { ReportForm } from './pages/ReportForm';
@@ -35,8 +36,9 @@ function App() {
   return (
     <HashRouter>
       <ThemeProvider>
-        <AuthProvider>
-          <StoreProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <StoreProvider>
             <div className="font-sans antialiased text-text-main dark:text-gray-100 bg-primary-bg dark:bg-slate-900 min-h-screen transition-colors duration-300">
               <Routes>
                 <Route path="/login" element={<Login />} />
@@ -57,12 +59,12 @@ function App() {
                   </ProtectedRoute>
                 } />
                 <Route path="/report/new" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
                     <ReportForm />
                   </ProtectedRoute>
                 } />
                 <Route path="/report/edit/:id" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'campus_leader']}>
                     <ReportForm />
                   </ProtectedRoute>
                 } />
@@ -79,8 +81,9 @@ function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </div>
-          </StoreProvider>
-        </AuthProvider>
+            </StoreProvider>
+          </AuthProvider>
+        </ToastProvider>
       </ThemeProvider>
     </HashRouter>
   );

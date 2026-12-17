@@ -16,7 +16,7 @@ export default {
                     DEFAULT: '#0891B2', // Cyan-600
                     hover: '#0E7490',   // Cyan-700
                     light: '#22D3EE',   // Cyan-400
-                    bg: '#ECFEFF',      // Cyan-50
+                    bg: '#EDF2F7',      // Soft slate-ice background for light mode
                 },
                 secondary: {
                     DEFAULT: '#22D3EE',

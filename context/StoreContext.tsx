@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState, Campus, Preacher, Report, VolunteerArea } from '../types';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
 
 interface StoreContextType extends AppState {
   addReport: (report: Report) => Promise<void>;
@@ -35,6 +36,7 @@ const SEED_CAMPUSES: Campus[] = [
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<AppState>({
     campuses: [],
@@ -47,17 +49,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       setLoading(true);
 
-      // 1. Campuses
-      const { data: campusesData } = await supabase.from('campuses').select('*').order('name');
+      // Buscar todas as tabelas principais em paralelo para reduzir latência
+      const [
+        { data: campusesData },
+        { data: preachersData },
+        { data: reportsData },
+        { data: areasData },
+      ] = await Promise.all([
+        supabase.from('campuses').select('*').order('name'),
+        supabase.from('preachers').select('*').order('name'),
+        supabase.from('reports').select('*').order('date', { ascending: false }),
+        supabase.from('volunteer_areas').select('*').order('name'),
+      ]);
+
       let finalCampuses = campusesData || [];
 
       // Seed campuses if empty (automagically)
       if (finalCampuses.length === 0) {
-        // Using upsert to insert initial campuses, assuming we want to keep them
-        // Note: ID generation is handled by DB defaults usually, but here we might want to let DB handle it 
-        // or use text IDs. The migration uses uuid.
-        // Let's insert without IDs to let DB generate UUIDs, 
-        // BUT mapped to our known names/colors.
         const seedData = SEED_CAMPUSES.map(({ name, color }) => ({ name, color }));
         const { data: newCampuses } = await supabase.from('campuses').insert(seedData).select();
         if (newCampuses) finalCampuses = newCampuses;
@@ -68,12 +76,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (b.name === 'INA Centro') return 1;
         return a.name.localeCompare(b.name);
       });
-
-      // 2. Preachers
-      const { data: preachersData } = await supabase.from('preachers').select('*').order('name');
-
-      // 3. Reports
-      const { data: reportsData } = await supabase.from('reports').select('*').order('date', { ascending: false });
 
       // Transform DB Reports to Frontend Reports
       const formattedReports: Report[] = (reportsData || []).map((r: any) => ({
@@ -94,15 +96,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         volunteerBreakdown: r.volunteer_data || {},
       }));
 
-      // 4. Volunteer Areas
-      const { data: areasData } = await supabase.from('volunteer_areas').select('*').order('name');
-
       setState(prev => ({
         ...prev,
         campuses: finalCampuses as Campus[],
         preachers: (preachersData || []) as Preacher[],
         reports: formattedReports,
-        volunteerAreas: (areasData || []) as VolunteerArea[], // Load from DB
+        volunteerAreas: (areasData || []) as VolunteerArea[],
       }));
 
     } catch (error) {
@@ -196,20 +195,22 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const deleteReport = async (id: string) => {
-    // Optimistic
-    const previousReports = state.reports;
-    setState(prev => ({
-      ...prev,
-      reports: prev.reports.filter(r => r.id !== id)
-    }));
-
     const { error } = await supabase.from('reports').delete().eq('id', id);
 
     if (error) {
       console.error("Error deleting report:", error);
-      alert("Erro ao excluir relatório no banco de dados. Verifique suas permissões.");
-      setState(prev => ({ ...prev, reports: previousReports }));
+      const message =
+        error.code === '42501'
+          ? 'Sem permissão para excluir relatório. Apenas administradores podem excluir.'
+          : 'Erro ao excluir relatório no banco de dados. Verifique suas permissões.';
+      showToast(message, 'error');
+      throw new Error(message);
     }
+
+    setState(prev => ({
+      ...prev,
+      reports: prev.reports.filter(r => r.id !== id)
+    }));
   };
 
   const addPreacher = async (name: string) => {
@@ -251,7 +252,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (error) {
       console.error("Error adding area:", error);
-      alert("Erro ao adicionar área. Verifique permissões.");
+      showToast("Erro ao adicionar área. Verifique permissões.", 'error');
       fetchData(); // Rollback
     } else if (data) {
       setState(prev => ({
@@ -269,7 +270,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const { error } = await supabase.from('volunteer_areas').delete().eq('id', id);
     if (error) {
       console.error("Error deleting area:", error);
-      alert("Erro ao excluir área. Verifique permissões.");
+      showToast("Erro ao excluir área. Verifique permissões.", 'error');
       setState(prev => ({ ...prev, volunteerAreas: previousAreas }));
     }
   };

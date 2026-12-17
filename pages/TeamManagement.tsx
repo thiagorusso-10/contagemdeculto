@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { ArrowLeft, User, Shield, MapPin, Save, Loader2, Database, Users } from 'lucide-react';
 import { NeoButton } from '../components/ui/NeoButton';
 import { Card } from '../components/ui/Card';
@@ -19,6 +20,7 @@ export function TeamManagement() {
     const navigate = useNavigate();
     const { campuses } = useStore();
     const { role: currentUserRole } = useAuth();
+    const { showToast } = useToast();
 
     const [users, setUsers] = useState<UserData[]>([]);
     const [loading, setLoading] = useState(true);
@@ -42,9 +44,9 @@ export function TeamManagement() {
             console.error('Erro ao buscar usuários:', error);
 
             if (error.message?.includes('Acesso negado') || error.code === '42501') {
-                alert('Acesso negado: apenas administradores podem gerenciar a equipe.');
+                showToast('Acesso negado: apenas administradores podem gerenciar a equipe.', 'error');
             } else {
-                alert('Erro ao carregar usuários: ' + (error.message || 'Erro desconhecido'));
+                showToast('Erro ao carregar usuários: ' + (error.message || 'Erro desconhecido'), 'error');
             }
         } finally {
             setLoading(false);
@@ -85,10 +87,11 @@ export function TeamManagement() {
                 }
                 return u;
             }));
+            showToast('Permissão atualizada com sucesso!', 'success');
 
         } catch (error) {
             console.error('Erro ao atualizar usuário:', error);
-            alert('Erro ao salvar alterações.');
+            showToast('Erro ao salvar alterações.', 'error');
             await fetchUsers();
         } finally {
             setUpdatingId(null);

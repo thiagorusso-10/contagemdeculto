@@ -1,13 +1,37 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { Card } from '../components/ui/Card';
 import { getCampusColorBg } from '../lib/utils';
-import { Settings, Plus, Users, Church, Calendar, LogOut, Sun, Moon, TrendingUp } from 'lucide-react';
-import { AnalyticsModal } from '../components/charts/AnalyticsModal';
-import { NeoButton } from '../components/ui/NeoButton';
+import {
+  buildWhatsAppSummary,
+  getCampusSubmissionStatus,
+  getDashboardOverview,
+  getReportTotal,
+} from '../lib/summary';
+import {
+  Settings,
+  Plus,
+  Users,
+  Church,
+  Calendar,
+  LogOut,
+  Sun,
+  Moon,
+  TrendingUp,
+  TrendingDown,
+  Copy,
+  Check,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import { WhatsNewModal } from '../components/WhatsNewModal';
+
+const AnalyticsModal = React.lazy(() =>
+  import('../components/charts/AnalyticsModal').then(m => ({ default: m.AnalyticsModal }))
+);
 
 export const Dashboard: React.FC = () => {
   const { campuses, reports } = useStore();
@@ -15,6 +39,16 @@ export const Dashboard: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [showAnalytics, setShowAnalytics] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const visibleCampuses = useMemo(() => {
     if (role === 'admin' || role === 'global_viewer') {
@@ -34,43 +68,92 @@ export const Dashboard: React.FC = () => {
     const latestDate = campusReports[0].date;
     const reportsOnLatestDate = campusReports.filter(r => r.date === latestDate);
 
-    const total = reportsOnLatestDate.reduce((acc, r) => {
-      return acc + r.attendance.adults + r.attendance.kids + r.attendance.visitors + r.attendance.teens + r.attendance.volunteers;
-    }, 0);
+    const total = reportsOnLatestDate.reduce((acc, r) => acc + getReportTotal(r), 0);
 
-    const [year, month, day] = latestDate.split('-');
+    const [, month, day] = latestDate.split('-');
     return { date: `${day}/${month}`, total };
   };
 
-  const stats = useMemo(() => {
-    if (reports.length === 0) return { totalPeople: 0, date: null };
+  const scopedReports = useMemo(() => {
+    if (role === 'campus_leader' && assignedCampusId) {
+      return reports.filter(r => r.campusId === assignedCampusId);
+    }
+    return reports;
+  }, [reports, role, assignedCampusId]);
 
-    const sortedReports = [...reports].sort((a, b) => b.date.localeCompare(a.date));
-    const latestDate = sortedReports[0].date;
-    const reportsOnLatestDate = reports.filter(r => r.date === latestDate);
+  const overview = useMemo(() => getDashboardOverview(scopedReports), [scopedReports]);
+  const latestDate = overview.latestDate;
 
-    const total = reportsOnLatestDate.reduce((acc, r) => {
-      return acc + r.attendance.adults + r.attendance.kids + r.attendance.visitors + r.attendance.teens + r.attendance.volunteers;
-    }, 0);
+  const submissionStatus = useMemo(
+    () => getCampusSubmissionStatus(campuses, reports, latestDate),
+    [campuses, reports, latestDate]
+  );
 
-    const [year, month, day] = latestDate.split('-');
-    return { totalPeople: total, date: `${day}/${month}` };
-  }, [reports]);
+  const whatsAppText = useMemo(
+    () => buildWhatsAppSummary(campuses, reports, latestDate),
+    [campuses, reports, latestDate]
+  );
 
+  const canCopyWhatsApp = (role === 'admin' || role === 'global_viewer') && whatsAppText.length > 0;
   const canViewAnalytics = role === 'admin' || role === 'global_viewer' || role === 'campus_leader';
   const analyticsCampusId = (role === 'campus_leader' && assignedCampusId) ? assignedCampusId : undefined;
 
+  const handleCopyWhatsApp = async () => {
+    if (!whatsAppText) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(whatsAppText);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+
+    if (!copied) {
+      const textarea = document.createElement('textarea');
+      textarea.value = whatsAppText;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      try {
+        textarea.focus();
+        textarea.select();
+        copied = document.execCommand('copy');
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
+    if (!copied) return;
+
+    setCopiedSummary(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedSummary(false);
+    }, 2500);
+  };
+
   return (
     <div className="min-h-screen pb-24 page-transition">
-      {/* Analytics Modal */}
-      <AnalyticsModal
-        isOpen={showAnalytics}
-        onClose={() => setShowAnalytics(false)}
-        campusId={analyticsCampusId}
-      />
+      {/* Pop-up de novidades (exibido 1 vez por versão para todos os usuários) */}
+      <WhatsNewModal />
+
+      {/* Analytics Modal (carregado sob demanda para reduzir bundle inicial) */}
+      {showAnalytics && (
+        <Suspense fallback={null}>
+          <AnalyticsModal
+            isOpen={showAnalytics}
+            onClose={() => setShowAnalytics(false)}
+            campusId={analyticsCampusId}
+          />
+        </Suspense>
+      )}
 
       {/* Header */}
-      <header className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-gray-100 dark:border-slate-800 sticky top-0 z-30 transition-colors duration-300">
+      <header className="bg-[#F8FAFC]/90 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 transition-colors duration-300">
         <div className="max-w-6xl mx-auto p-4 flex justify-between items-center">
           <div className="flex items-center gap-3">
             <div className="bg-primary/10 w-10 h-10 rounded-xl flex items-center justify-center">
@@ -142,32 +225,139 @@ export const Dashboard: React.FC = () => {
       </header>
 
       {/* Hero Stats */}
-      <div className="bg-white dark:bg-slate-800 border-b border-gray-100 dark:border-slate-800 py-6 mb-6 transition-colors duration-300">
-        <div className="max-w-6xl mx-auto px-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <h2 className="text-sm font-semibold text-text-muted dark:text-slate-400 uppercase tracking-wider mb-1">
-              Total Geral ({stats.date || '--/--'})
-            </h2>
-            <div className="flex items-baseline gap-2">
-              <span className="text-4xl font-black text-primary tracking-tight">{stats.totalPeople}</span>
-              <span className="text-text-muted dark:text-slate-500 font-medium">pessoas</span>
-            </div>
-          </div>
+      <section className="max-w-6xl mx-auto px-4 pt-6 mb-6">
+        <div className="relative overflow-hidden rounded-3xl border border-cyan-300/60 dark:border-cyan-500/25 bg-gradient-to-br from-[#F4F9FC] via-[#E8F3FA] to-[#F4F9FC] dark:from-slate-900 dark:via-[#0d2236] dark:to-slate-900 shadow-lg shadow-slate-900/5 dark:shadow-2xl dark:shadow-cyan-950/40 transition-colors duration-300">
+          {/* Top Vibrant Accent Bar */}
+          <div className="h-1 w-full bg-gradient-to-r from-cyan-400 via-sky-400 to-emerald-400" />
 
-          {canViewAnalytics && (
-            <div className="hidden md:block">
-              <NeoButton
-                variant="ghost"
-                icon={<TrendingUp size={18} />}
-                onClick={() => setShowAnalytics(true)}
-                className="text-primary hover:bg-primary/5"
-              >
-                VER ANÁLISE DETALHADA
-              </NeoButton>
+          {/* Subtle Ambient Glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-cyan-400/15 dark:bg-cyan-400/10 blur-3xl"
+          />
+
+          <div className="relative p-6 sm:p-7">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-5">
+              <div>
+                <h2 className="text-xs font-bold text-cyan-800 dark:text-cyan-300/90 uppercase tracking-widest mb-2">
+                  Total Geral · {overview.latestDateLabel || '--/--'}
+                </h2>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="text-5xl sm:text-6xl font-extrabold tracking-tight tabular-nums bg-gradient-to-r from-slate-900 via-cyan-900 to-cyan-700 dark:from-white dark:via-cyan-100 dark:to-cyan-300 bg-clip-text text-transparent leading-none">
+                    {overview.totalPeople.toLocaleString('pt-BR')}
+                  </span>
+                  <span className="text-base font-semibold text-slate-500 dark:text-slate-300">
+                    pessoas
+                  </span>
+
+                  {overview.growthPercent !== null && overview.previousDateLabel && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border tabular-nums ${
+                        overview.growthPercent >= 0
+                          ? 'bg-emerald-100/90 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-400/30'
+                          : 'bg-red-100/90 dark:bg-red-500/20 text-red-700 dark:text-red-300 border-red-200 dark:border-red-400/30'
+                      }`}
+                    >
+                      {overview.growthPercent >= 0 ? <TrendingUp size={14} /> : <TrendingDown size={14} />}
+                      {overview.growthPercent >= 0 ? '+' : ''}
+                      {overview.growthPercent}% vs {overview.previousDateLabel}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:justify-end">
+                {canCopyWhatsApp && (
+                  <button
+                    type="button"
+                    onClick={handleCopyWhatsApp}
+                    className={`rounded-xl px-5 py-3 text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors transition-transform active:scale-95 w-full sm:w-auto ${
+                      copiedSummary
+                        ? 'bg-emerald-700 dark:bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-slate-950 dark:shadow-emerald-500/25'
+                    }`}
+                  >
+                    {copiedSummary ? <Check size={16} strokeWidth={2.5} /> : <Copy size={16} strokeWidth={2.5} />}
+                    {copiedSummary ? 'RESUMO COPIADO!' : 'COPIAR WHATSAPP'}
+                  </button>
+                )}
+
+                {canViewAnalytics && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAnalytics(true)}
+                    className="hidden md:inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs font-bold uppercase tracking-wider bg-cyan-100/80 hover:bg-cyan-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-cyan-900 dark:text-cyan-100 border border-cyan-200 dark:border-white/15 transition-colors"
+                  >
+                    <TrendingUp size={16} />
+                    VER ANÁLISE DETALHADA
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {overview.totalPeople > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 mt-6 border-t border-slate-200/80 dark:border-white/10">
+                {[
+                  { label: 'Adultos', value: overview.adults, bar: 'bg-cyan-400', text: 'text-slate-900 dark:text-white' },
+                  { label: 'INA KIDS', value: overview.inaKids, bar: 'bg-pink-400', text: 'text-pink-600 dark:text-pink-300' },
+                  { label: 'Visitas', value: overview.visitors, bar: 'bg-amber-400', text: 'text-amber-600 dark:text-amber-300' },
+                  { label: 'Voluntários', value: overview.volunteers, bar: 'bg-emerald-400', text: 'text-emerald-600 dark:text-emerald-300' },
+                ].map((metric) => (
+                  <div key={metric.label} className="flex items-center gap-3">
+                    <span className={`w-1 h-9 rounded-full shrink-0 ${metric.bar}`} />
+                    <div>
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        {metric.label}
+                      </div>
+                      <div className={`text-2xl font-extrabold tabular-nums leading-tight ${metric.text}`}>
+                        {metric.value.toLocaleString('pt-BR')}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Admin Pending Campuses Panel */}
+      {role === 'admin' && latestDate && campuses.length > 0 && (
+        <div className="max-w-6xl mx-auto px-4 mb-5">
+          {submissionStatus.pending.length > 0 ? (
+            <div className="bg-amber-50/80 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle size={18} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                    Pendências de {overview.latestDateLabel} ({submissionStatus.submitted.length}/{campuses.length} campus enviados)
+                  </p>
+                  <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
+                    Toque em um campus pendente para lançar agora:
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {submissionStatus.pending.map(campus => (
+                  <button
+                    key={campus.id}
+                    type="button"
+                    onClick={() => navigate(`/report/new?campusId=${campus.id}&date=${latestDate}`)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors"
+                  >
+                    + {campus.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-800/40 rounded-2xl px-4 py-3 flex items-center gap-2.5 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>Todos os {campuses.length} campus já lançaram os cultos de {overview.latestDateLabel}.</span>
             </div>
           )}
         </div>
-      </div>
+      )}
 
       {/* Campus List */}
       <div className="max-w-6xl mx-auto px-4">
@@ -188,7 +378,8 @@ export const Dashboard: React.FC = () => {
               <Card
                 key={campus.id}
                 accentColor={accentColor}
-                className="group cursor-pointer hover:shadow-lg hover:-translate-y-1 transition-all duration-300 relative overflow-hidden"
+                interactive
+                className="relative overflow-hidden"
                 noPadding={false}
               >
                 <div onClick={() => navigate(`/campus/${campus.id}`)}>
@@ -206,7 +397,7 @@ export const Dashboard: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-1.5 text-text-main dark:text-white">
                         <Users size={16} className={`${accentColor.replace('bg-', 'text-')}`} />
-                        <span className="font-bold text-lg">{summary.total}</span>
+                        <span className="font-bold text-lg tabular-nums">{summary.total.toLocaleString('pt-BR')}</span>
                       </div>
                     </div>
                   ) : (

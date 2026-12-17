@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { Report, VolunteerBreakdown } from '../types';
 import { NeoButton } from '../components/ui/NeoButton';
 import { Card } from '../components/ui/Card';
 import { CounterInput } from '../components/ui/CounterInput';
 import { VolunteerModal } from '../components/VolunteerModal';
-import { ArrowLeft, Save, Plus, Trash } from 'lucide-react';
+import { formatServiceTime } from '../lib/utils';
+import { ArrowLeft, Save, Plus, Trash, AlertTriangle } from 'lucide-react';
 
 export const ReportForm: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -15,13 +17,18 @@ export const ReportForm: React.FC = () => {
     const navigate = useNavigate();
     const { campuses, preachers, volunteerAreas, addReport, updateReport, deleteReport, reports, addPreacher } = useStore();
     const { role, assignedCampusId } = useAuth();
+    const { showToast } = useToast();
 
     const isEditing = !!id;
     const initialCampusId = searchParams.get('campusId') || campuses[0]?.id;
+    const queryDate = searchParams.get('date');
 
     // State
     const [campusId, setCampusId] = useState(initialCampusId || '');
     const [date, setDate] = useState(() => {
+        if (queryDate && /^\d{4}-\d{2}-\d{2}$/.test(queryDate)) {
+            return queryDate;
+        }
         const d = new Date();
         const year = d.getFullYear();
         const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -34,9 +41,9 @@ export const ReportForm: React.FC = () => {
 
     // Attendance
     const [adults, setAdults] = useState(0);
-    const [kids, setKids] = useState(0);
+    const [inaKids, setInaKids] = useState(0);
     const [visitors, setVisitors] = useState(0);
-    const [teens, setTeens] = useState(0);
+    const [legacySplit, setLegacySplit] = useState<{ kids: number; teens: number } | null>(null);
 
     // Volunteers
     const [volunteerBreakdown, setVolunteerBreakdown] = useState<VolunteerBreakdown>({});
@@ -46,9 +53,18 @@ export const ReportForm: React.FC = () => {
     const [showAddPreacher, setShowAddPreacher] = useState(false);
     const [newPreacherName, setNewPreacherName] = useState('');
 
+    // Save & Delete state
+    const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+    const [confirmingDelete, setConfirmingDelete] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const isDeletingRef = useRef(false);
+
     useEffect(() => {
-        if (role === 'global_viewer') {
-            alert('Você não tem permissão para criar ou editar relatórios.');
+        if (isDeletingRef.current) return;
+
+        if (role === 'global_viewer' || !role) {
+            showToast('Você não tem permissão para criar ou editar relatórios.', 'error');
             navigate('/');
             return;
         }
@@ -56,13 +72,13 @@ export const ReportForm: React.FC = () => {
         if (isEditing && id) {
             const report = reports.find(r => r.id === id);
             if (!report) {
-                alert('Relatório não encontrado ou sem permissão de acesso.');
+                showToast('Relatório não encontrado ou sem permissão de acesso.', 'error');
                 navigate('/');
                 return;
             }
             if (report) {
-                if (role === 'campus_leader' && report.campusId !== assignedCampusId && assignedCampusId) {
-                    alert('Você só pode editar relatórios do seu próprio campus.');
+                if (role === 'campus_leader' && report.campusId !== assignedCampusId) {
+                    showToast('Você só pode editar relatórios do seu próprio campus.', 'error');
                     navigate('/');
                     return;
                 }
@@ -72,9 +88,11 @@ export const ReportForm: React.FC = () => {
                 setPreacherId(report.preacherId);
                 setNotes(report.notes);
                 setAdults(report.attendance.adults);
-                setKids(report.attendance.kids);
+                const legacyKids = report.attendance.kids || 0;
+                const legacyTeens = report.attendance.teens || 0;
+                setInaKids(legacyKids + legacyTeens);
+                setLegacySplit(legacyTeens > 0 ? { kids: legacyKids, teens: legacyTeens } : null);
                 setVisitors(report.attendance.visitors);
-                setTeens(report.attendance.teens);
                 setVolunteerBreakdown(report.volunteerBreakdown || {});
             }
         }
@@ -94,14 +112,38 @@ export const ReportForm: React.FC = () => {
     }, [volunteerBreakdown]);
 
     const grandTotal = useMemo(() => {
-        return adults + kids + visitors + teens + totalVolunteers;
-    }, [adults, kids, visitors, teens, totalVolunteers]);
+        return adults + inaKids + visitors + totalVolunteers;
+    }, [adults, inaKids, visitors, totalVolunteers]);
+
+    const duplicateReport = useMemo(() => {
+        if (isEditing || !campusId || !date || !time) return null;
+        const currentShift = formatServiceTime(time);
+        return (
+            reports.find(
+                r =>
+                    r.campusId === campusId &&
+                    r.date === date &&
+                    formatServiceTime(r.time) === currentShift
+            ) || null
+        );
+    }, [isEditing, campusId, date, time, reports]);
 
     const handleSave = async () => {
         if (!campusId || !preacherId) {
-            alert('Por favor, selecione o campus e o preletor.');
+            setSaveError('Por favor, selecione o campus e o preletor.');
             return;
         }
+
+        setIsSaving(true);
+        setSaveError(null);
+
+        const keepLegacySplit =
+            isEditing &&
+            legacySplit !== null &&
+            inaKids === legacySplit.kids + legacySplit.teens;
+
+        const kidsToSave = keepLegacySplit ? legacySplit.kids : inaKids;
+        const teensToSave = keepLegacySplit ? legacySplit.teens : 0;
 
         const reportData: Report = {
             id: id || Date.now().toString(),
@@ -109,7 +151,7 @@ export const ReportForm: React.FC = () => {
             date,
             time,
             preacherId,
-            attendance: { adults, kids, visitors, teens, volunteers: totalVolunteers },
+            attendance: { adults, kids: kidsToSave, visitors, teens: teensToSave, volunteers: totalVolunteers },
             volunteerBreakdown,
             notes,
             createdAt: isEditing ? 0 : Date.now()
@@ -118,18 +160,29 @@ export const ReportForm: React.FC = () => {
         try {
             if (isEditing) await updateReport(reportData);
             else await addReport(reportData);
+            showToast(isEditing ? 'Relatório atualizado com sucesso!' : 'Relatório salvo com sucesso!', 'success');
             navigate(-1);
-        } catch (error) {
+        } catch (error: any) {
             console.error("Error saving:", error);
-            alert("Erro ao salvar relatório.");
+            const message = error?.message || 'Erro desconhecido ao salvar relatório.';
+            setSaveError(message);
+        } finally {
+            setIsSaving(false);
         }
     };
 
-    const handleDelete = async () => {
-        if (!id) return;
-        if (window.confirm('Tem certeza que deseja excluir este relatório?')) {
+    const handleConfirmDelete = async () => {
+        if (!id || isDeleting) return;
+        isDeletingRef.current = true;
+        setIsDeleting(true);
+        try {
             await deleteReport(id);
+            showToast('Relatório excluído.', 'info');
             navigate(-1);
+        } catch {
+            isDeletingRef.current = false;
+            setIsDeleting(false);
+            setConfirmingDelete(false);
         }
     };
 
@@ -153,12 +206,42 @@ export const ReportForm: React.FC = () => {
                     <NeoButton variant="ghost" size="sm" onClick={() => navigate(-1)} className="px-0 hover:bg-transparent">
                         <ArrowLeft size={16} /> VOLTAR
                     </NeoButton>
-                    {isEditing && role === 'admin' && (
-                        <button onClick={handleDelete} className="text-red-500 font-bold hover:text-red-600 transition-colors text-sm flex items-center gap-1">
+                    {isEditing && role === 'admin' && !confirmingDelete && (
+                        <button
+                            type="button"
+                            onClick={() => setConfirmingDelete(true)}
+                            className="text-red-500 font-bold hover:text-red-600 transition-colors text-sm flex items-center gap-1"
+                        >
                             <Trash size={14} /> EXCLUIR
                         </button>
                     )}
                 </div>
+
+                {isEditing && role === 'admin' && confirmingDelete && (
+                    <div className="bg-red-50 dark:bg-red-900/25 border border-red-200 dark:border-red-800/60 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <span className="text-sm font-semibold text-red-700 dark:text-red-300">
+                            Tem certeza que deseja excluir este relatório?
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmingDelete(false)}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 text-text-muted dark:text-slate-300 border border-gray-200 dark:border-slate-700 disabled:opacity-50"
+                            >
+                                Cancelar
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={handleConfirmDelete}
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50"
+                            >
+                                {isDeleting ? 'Excluindo...' : 'Sim, excluir'}
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 <h1 className="text-2xl font-bold text-text-main dark:text-white">
                     {isEditing ? 'Editar Relatório' : 'Novo Relatório'}
@@ -247,9 +330,15 @@ export const ReportForm: React.FC = () => {
                 {/* Metrics Grid */}
                 <div className="grid grid-cols-2 gap-3">
                     <CounterInput label="Adultos" value={adults} onChange={setAdults} />
-                    <CounterInput label="Crianças" value={kids} onChange={setKids} />
                     <CounterInput label="Visitas" value={visitors} onChange={setVisitors} />
-                    <CounterInput label="Pré-Adolesc." value={teens} onChange={setTeens} />
+                    <div className="col-span-2">
+                        <CounterInput label="INA KIDS" value={inaKids} onChange={setInaKids} />
+                        {isEditing && legacySplit && legacySplit.teens > 0 && inaKids === legacySplit.kids + legacySplit.teens && (
+                            <p className="mt-1.5 text-xs text-text-muted dark:text-slate-400 text-center">
+                                Lançamento anterior ({legacySplit.kids} crianças + {legacySplit.teens} pré-adolesc.) preservado automaticamente se não alterado.
+                            </p>
+                        )}
+                    </div>
                 </div>
 
                 {/* Volunteers */}
@@ -281,14 +370,42 @@ export const ReportForm: React.FC = () => {
                     />
                 </div>
 
+                {/* Duplicate Warning */}
+                {duplicateReport && (
+                    <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-start gap-2.5 text-amber-900 dark:text-amber-200 text-sm">
+                            <AlertTriangle size={18} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <span>
+                                Já existe um lançamento para este campus em{' '}
+                                <strong>{date.split('-').reverse().slice(0, 2).join('/')}</strong> ({formatServiceTime(time)}).
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => navigate(`/report/edit/${duplicateReport.id}`)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white dark:bg-slate-800 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors shrink-0"
+                        >
+                            Abrir lançamento existente
+                        </button>
+                    </div>
+                )}
+
+                {/* Error Message */}
+                {saveError && (
+                    <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg p-3 text-red-700 dark:text-red-300 text-sm font-medium">
+                        ⚠️ {saveError}
+                    </div>
+                )}
+
                 {/* Save Button */}
                 <NeoButton
                     onClick={handleSave}
                     size="lg"
-                    className="w-full shadow-lg hover:shadow-xl"
+                    className={`w-full shadow-lg hover:shadow-xl ${isSaving ? 'opacity-70 cursor-not-allowed' : ''}`}
                     icon={<Save size={20} />}
+                    disabled={isSaving}
                 >
-                    SALVAR RELATÓRIO
+                    {isSaving ? 'SALVANDO...' : duplicateReport ? 'SALVAR MESMO ASSIM' : 'SALVAR RELATÓRIO'}
                 </NeoButton>
             </div>
 

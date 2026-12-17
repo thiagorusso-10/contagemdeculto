@@ -1,17 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
 import { useAuth } from '../context/AuthContext';
 import { NeoButton } from '../components/ui/NeoButton';
-import { ArrowLeft, Plus, Clock, User, Sun, Moon } from 'lucide-react';
+import { ArrowLeft, Plus, User, Sun, Moon } from 'lucide-react';
 import { Card } from '../components/ui/Card';
+import { ReportDetailsModal } from '../components/ReportDetailsModal';
 import { formatServiceTime, getCampusColorBg } from '../lib/utils';
+import { Report } from '../types';
 
 export const CampusDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { campuses, reports, preachers } = useStore();
   const { role, assignedCampusId } = useAuth();
+  const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+
+  const canEditCampus = role === 'admin' || (role === 'campus_leader' && assignedCampusId === id);
 
   const campus = campuses.find(c => c.id === id);
   const campusReports = reports
@@ -55,10 +60,19 @@ export const CampusDetails: React.FC = () => {
               <Card
                 key={report.id}
                 accentColor={accentClass}
-                className="cursor-pointer hover:shadow-lg transition-all duration-200 group relative"
+                interactive
+                className="relative"
                 noPadding={false}
               >
-                <div onClick={() => navigate(`/report/edit/${report.id}`)}>
+                <div
+                  onClick={() => {
+                    if (canEditCampus) {
+                      navigate(`/report/edit/${report.id}`);
+                    } else {
+                      setSelectedReport(report);
+                    }
+                  }}
+                >
                   <div className="flex justify-between items-start mb-4">
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
@@ -91,12 +105,11 @@ export const CampusDetails: React.FC = () => {
                   </div>
 
                   {/* Mini Breakdown */}
-                  <div className="pt-3 border-t border-gray-100 dark:border-slate-700 grid grid-cols-5 gap-2">
+                  <div className="pt-3 border-t border-gray-100 dark:border-slate-700 grid grid-cols-4 gap-2">
                     {[
                       { label: 'Adultos', val: report.attendance.adults, color: 'text-cyan-600 dark:text-cyan-400' },
-                      { label: 'Crianças', val: report.attendance.kids, color: 'text-pink-500 dark:text-pink-400' },
+                      { label: 'INA KIDS', val: (report.attendance.kids || 0) + (report.attendance.teens || 0), color: 'text-pink-500 dark:text-pink-400' },
                       { label: 'Visitas', val: report.attendance.visitors, color: 'text-yellow-500 dark:text-yellow-400' },
-                      { label: 'Pré', val: report.attendance.teens, color: 'text-purple-500 dark:text-purple-400' },
                       { label: 'Volunt.', val: report.attendance.volunteers, color: 'text-green-600 dark:text-green-400' },
                     ].map((item, idx) => (
                       <div key={idx} className="flex flex-col items-center bg-gray-50/50 dark:bg-slate-900/50 p-1.5 rounded-lg border border-transparent dark:border-slate-700/30">
@@ -112,16 +125,31 @@ export const CampusDetails: React.FC = () => {
         )}
       </div>
 
-      {(role === 'admin' || (role === 'campus_leader' && assignedCampusId === id)) && (
+      {canEditCampus && (
         <div className="fixed bottom-6 right-6 z-40">
           <button
+            type="button"
+            aria-label="Novo relatório"
             onClick={() => navigate(`/report/new?campusId=${id}`)}
-            className="w-14 h-14 bg-cta hover:bg-cta-hover text-white rounded-2xl shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-all duration-300 flex items-center justify-center group"
+            className="w-14 h-14 bg-cta hover:bg-cta-hover text-white rounded-2xl shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 transition-transform transition-colors duration-200 flex items-center justify-center group"
           >
             <Plus size={28} className="transition-transform group-hover:rotate-90" />
           </button>
         </div>
       )}
+
+      <ReportDetailsModal
+        report={selectedReport}
+        campusName={campus.name}
+        preacherName={selectedReport ? getPreacherName(selectedReport.preacherId) : ''}
+        accentClass={accentClass}
+        canEdit={canEditCampus}
+        onClose={() => setSelectedReport(null)}
+        onEdit={(reportId) => {
+          setSelectedReport(null);
+          navigate(`/report/edit/${reportId}`);
+        }}
+      />
     </div>
   );
 };
