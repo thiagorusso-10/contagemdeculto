@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { AppState, Campus, Preacher, Report, VolunteerArea } from '../types';
+import { AppState, Campus, Preacher, Report, VolunteerArea, VolunteerAreaSubmission } from '../types';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
@@ -35,7 +35,7 @@ const SEED_CAMPUSES: Campus[] = [
 ];
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<AppState>({
@@ -43,6 +43,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     preachers: [],
     volunteerAreas: INITIAL_AREAS,
     reports: [],
+    volunteerSubmissions: [],
   });
 
   const fetchData = async () => {
@@ -55,11 +56,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         { data: preachersData },
         { data: reportsData },
         { data: areasData },
+        { data: submissionsData },
       ] = await Promise.all([
         supabase.from('campuses').select('*').order('name'),
         supabase.from('preachers').select('*').order('name'),
         supabase.from('reports').select('*').order('date', { ascending: false }),
         supabase.from('volunteer_areas').select('*').order('name'),
+        supabase.from('volunteer_area_submissions').select('*').order('date', { ascending: false }),
       ]);
 
       let finalCampuses = campusesData || [];
@@ -96,12 +99,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         volunteerBreakdown: r.volunteer_data || {},
       }));
 
+      const formattedSubmissions: VolunteerAreaSubmission[] = (submissionsData || []).map((s: any) => ({
+        id: s.id,
+        campusId: s.campus_id,
+        date: s.date,
+        serviceTime: String(s.service_time || '').slice(0, 5),
+        areaId: s.area_id,
+        count: s.count,
+        updatedAt: s.updated_at,
+      }));
+
       setState(prev => ({
         ...prev,
         campuses: finalCampuses as Campus[],
         preachers: (preachersData || []) as Preacher[],
         reports: formattedReports,
         volunteerAreas: (areasData || []) as VolunteerArea[],
+        volunteerSubmissions: formattedSubmissions,
       }));
 
     } catch (error) {
@@ -112,12 +126,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   useEffect(() => {
-    if (user) {
+    if (user && role && role !== 'volunteer_coordinator') {
       fetchData();
     } else {
+      setState({
+        campuses: [],
+        preachers: [],
+        volunteerAreas: INITIAL_AREAS,
+        reports: [],
+        volunteerSubmissions: [],
+      });
       setLoading(false);
     }
-  }, [user]);
+  }, [user, role]);
 
   const addReport = async (report: Report) => {
     if (!user) throw new Error('Usuário não autenticado.');

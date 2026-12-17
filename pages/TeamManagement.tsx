@@ -8,17 +8,22 @@ import { ArrowLeft, User, Shield, MapPin, Save, Loader2, Database, Users } from 
 import { NeoButton } from '../components/ui/NeoButton';
 import { Card } from '../components/ui/Card';
 
+import { UserRole } from '../types';
+
+type ManagedRole = UserRole | 'volunteer_lead';
+
 interface UserData {
     id: string;
     email: string;
-    role: 'admin' | 'campus_leader' | 'global_viewer' | null;
+    role: ManagedRole | null;
     campus_id: string | null;
+    volunteer_area_id: string | null;
     last_sign_in_at: string | null;
 }
 
 export function TeamManagement() {
     const navigate = useNavigate();
-    const { campuses } = useStore();
+    const { campuses, volunteerAreas } = useStore();
     const { role: currentUserRole } = useAuth();
     const { showToast } = useToast();
 
@@ -53,11 +58,30 @@ export function TeamManagement() {
         }
     }
 
-    async function handleUpdateUser(userId: string, newRole: string | null, newCampusId: string | null) {
+    async function handleUpdateUser(
+        userId: string,
+        newRole: string | null,
+        newCampusId: string | null,
+        newVolunteerAreaId: string | null
+    ) {
+        if (newRole === 'volunteer_coordinator' && (!newCampusId || !newVolunteerAreaId)) {
+            showToast('Selecione o campus e a área de voluntários.', 'error');
+            return;
+        }
+        if ((newRole === 'campus_leader' || newRole === 'volunteer_lead') && !newCampusId) {
+            showToast('Selecione o campus para este cargo.', 'error');
+            return;
+        }
+
         try {
             setUpdatingId(userId);
 
-            const finalCampusId = (newRole === 'campus_leader') ? newCampusId : null;
+            const finalCampusId =
+                newRole === 'campus_leader' || newRole === 'volunteer_lead' || newRole === 'volunteer_coordinator'
+                    ? newCampusId
+                    : null;
+            const finalVolunteerAreaId =
+                newRole === 'volunteer_coordinator' ? newVolunteerAreaId : null;
 
             if (!newRole) {
                 const { error } = await supabase
@@ -71,7 +95,8 @@ export function TeamManagement() {
                 const payload = {
                     id: userId,
                     role: newRole,
-                    campus_id: finalCampusId
+                    campus_id: finalCampusId,
+                    volunteer_area_id: finalVolunteerAreaId,
                 };
 
                 const { error } = await supabase
@@ -83,7 +108,12 @@ export function TeamManagement() {
 
             setUsers(prev => prev.map(u => {
                 if (u.id === userId) {
-                    return { ...u, role: newRole as any, campus_id: finalCampusId };
+                    return {
+                        ...u,
+                        role: (newRole as ManagedRole) || null,
+                        campus_id: finalCampusId,
+                        volunteer_area_id: finalVolunteerAreaId,
+                    };
                 }
                 return u;
             }));
@@ -139,6 +169,7 @@ export function TeamManagement() {
                                 key={user.id}
                                 user={user}
                                 campuses={campuses}
+                                volunteerAreas={volunteerAreas}
                                 isUpdating={updatingId === user.id}
                                 onUpdate={handleUpdateUser}
                             />
@@ -160,23 +191,27 @@ export function TeamManagement() {
 interface UserCardProps {
     user: UserData;
     campuses: any[];
+    volunteerAreas: any[];
     isUpdating: boolean;
-    onUpdate: (uid: string, role: string | null, cid: string | null) => void;
+    onUpdate: (uid: string, role: string | null, cid: string | null, areaId: string | null) => void;
 }
 
 const UserCard: React.FC<UserCardProps> = ({
     user,
     campuses,
+    volunteerAreas,
     isUpdating,
     onUpdate
 }) => {
     const [localRole, setLocalRole] = useState(user.role || '');
     const [localCampus, setLocalCampus] = useState(user.campus_id || '');
+    const [localArea, setLocalArea] = useState(user.volunteer_area_id || '');
     const [hasChanges, setHasChanges] = useState(false);
 
     useEffect(() => {
         setLocalRole(user.role || '');
         setLocalCampus(user.campus_id || '');
+        setLocalArea(user.volunteer_area_id || '');
         setHasChanges(false);
     }, [user]);
 
@@ -190,8 +225,13 @@ const UserCard: React.FC<UserCardProps> = ({
         setHasChanges(true);
     };
 
+    const handleAreaChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        setLocalArea(e.target.value);
+        setHasChanges(true);
+    };
+
     const handleSave = () => {
-        onUpdate(user.id, localRole || null, localCampus || null);
+        onUpdate(user.id, localRole || null, localCampus || null, localArea || null);
     };
 
     const inputClasses = "w-full text-sm border border-gray-200 dark:border-slate-700 p-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent bg-white dark:bg-slate-900 dark:text-white transition-colors";
@@ -213,11 +253,15 @@ const UserCard: React.FC<UserCardProps> = ({
                 <div className={`px-2.5 py-1 text-xs font-bold rounded-lg uppercase tracking-wider
           ${user.role === 'admin' ? 'bg-pop-purple/10 text-pop-purple' :
                         user.role === 'campus_leader' ? 'bg-primary/10 text-primary' :
-                            user.role === 'global_viewer' ? 'bg-cta/10 text-cta' : 'bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-500'}
+                            user.role === 'volunteer_lead' ? 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400' :
+                                user.role === 'volunteer_coordinator' ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' :
+                                    user.role === 'global_viewer' ? 'bg-cta/10 text-cta' : 'bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-slate-500'}
         `}>
                     {user.role === 'admin' ? 'Admin' :
                         user.role === 'campus_leader' ? 'Líder' :
-                            user.role === 'global_viewer' ? 'Visu.' : 'Sem Acesso'}
+                            user.role === 'volunteer_lead' ? 'Coord. Vol.' :
+                                user.role === 'volunteer_coordinator' ? 'Área Vol.' :
+                                    user.role === 'global_viewer' ? 'Visu.' : 'Sem Acesso'}
                 </div>
             </div>
 
@@ -234,13 +278,15 @@ const UserCard: React.FC<UserCardProps> = ({
                     >
                         <option value="">Sem Acesso (Remover)</option>
                         <option value="campus_leader">Líder de Campus</option>
+                        <option value="volunteer_lead">Coordenador de Voluntários (Campus Completo)</option>
+                        <option value="volunteer_coordinator">Equipe de Voluntários (Somente Área)</option>
                         <option value="global_viewer">Visualizador Global</option>
                         <option value="admin">Administrador</option>
                     </select>
                 </div>
 
-                {/* Mostra Campus apenas se for Lider */}
-                {localRole === 'campus_leader' && (
+                {/* Mostra Campus se for Líder, Coord. de Voluntários ou Equipe de Área */}
+                {(localRole === 'campus_leader' || localRole === 'volunteer_lead' || localRole === 'volunteer_coordinator') && (
                     <div className="animate-in fade-in slide-in-from-top-2 duration-300">
                         <label className="text-xs font-bold uppercase mb-1.5 flex items-center gap-1 text-text-muted dark:text-slate-400">
                             <MapPin className="w-3 h-3" /> Campus
@@ -254,6 +300,27 @@ const UserCard: React.FC<UserCardProps> = ({
                             {campuses.map(c => (
                                 <option key={c.id} value={c.id}>
                                     {c.name}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
+
+                {/* Mostra Área de Voluntários apenas se for Coordenador */}
+                {localRole === 'volunteer_coordinator' && (
+                    <div className="sm:col-span-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                        <label className="text-xs font-bold uppercase mb-1.5 flex items-center gap-1 text-text-muted dark:text-slate-400">
+                            <Users className="w-3 h-3" /> Área de Voluntários
+                        </label>
+                        <select
+                            value={localArea}
+                            onChange={handleAreaChange}
+                            className={inputClasses}
+                        >
+                            <option value="">Selecione a área...</option>
+                            {volunteerAreas.map(area => (
+                                <option key={area.id} value={area.id}>
+                                    {area.name}
                                 </option>
                             ))}
                         </select>

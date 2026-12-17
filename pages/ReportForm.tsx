@@ -9,13 +9,13 @@ import { Card } from '../components/ui/Card';
 import { CounterInput } from '../components/ui/CounterInput';
 import { VolunteerModal } from '../components/VolunteerModal';
 import { formatServiceTime } from '../lib/utils';
-import { ArrowLeft, Save, Plus, Trash, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, Save, Plus, Trash, AlertTriangle, ChevronDown } from 'lucide-react';
 
 export const ReportForm: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
-    const { campuses, preachers, volunteerAreas, addReport, updateReport, deleteReport, reports, addPreacher } = useStore();
+    const { campuses, preachers, volunteerAreas, volunteerSubmissions, addReport, updateReport, deleteReport, reports, addPreacher, refreshData } = useStore();
     const { role, assignedCampusId } = useAuth();
     const { showToast } = useToast();
 
@@ -48,6 +48,7 @@ export const ReportForm: React.FC = () => {
     // Volunteers
     const [volunteerBreakdown, setVolunteerBreakdown] = useState<VolunteerBreakdown>({});
     const [showVolunteerModal, setShowVolunteerModal] = useState(false);
+    const manualVolunteersKeyRef = useRef<string | null>(null);
 
     // Dynamic Preacher Add
     const [showAddPreacher, setShowAddPreacher] = useState(false);
@@ -106,6 +107,45 @@ export const ReportForm: React.FC = () => {
             setCampusId(assignedCampusId);
         }
     }, [campuses, campusId, role, assignedCampusId]);
+
+    useEffect(() => {
+        if (!isEditing && refreshData) {
+            refreshData();
+        }
+    }, [isEditing]);
+
+    const currentSlotKey = `${campusId}|${date}|${formatServiceTime(time)}`;
+
+    const matchingTeamSubmissions = useMemo(() => {
+        if (isEditing || !campusId || !date || !time) return [];
+        const currentShift = formatServiceTime(time);
+        return (volunteerSubmissions || []).filter(
+            sub =>
+                sub.campusId === campusId &&
+                sub.date === date &&
+                formatServiceTime(sub.serviceTime) === currentShift
+        );
+    }, [isEditing, campusId, date, time, volunteerSubmissions]);
+
+    const prefillSignature = matchingTeamSubmissions
+        .map(sub => `${sub.areaId}:${sub.count}`)
+        .sort()
+        .join(',');
+
+    useEffect(() => {
+        if (isEditing) return;
+        if (manualVolunteersKeyRef.current === currentSlotKey) return;
+
+        if (matchingTeamSubmissions.length > 0) {
+            const prefilled: VolunteerBreakdown = {};
+            matchingTeamSubmissions.forEach(sub => {
+                prefilled[sub.areaId] = sub.count;
+            });
+            setVolunteerBreakdown(prefilled);
+        } else {
+            setVolunteerBreakdown(prev => (Object.keys(prev).length === 0 ? prev : {}));
+        }
+    }, [isEditing, currentSlotKey, prefillSignature]);
 
     const totalVolunteers = useMemo(() => {
         return Object.values(volunteerBreakdown).reduce((a: number, b: number) => a + b, 0);
@@ -194,7 +234,9 @@ export const ReportForm: React.FC = () => {
         }
     };
 
-    const inputClasses = "w-full max-w-full h-12 px-3 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all box-border";
+    const inputClasses = "w-full max-w-full h-12 px-3 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-colors box-border";
+    const selectClasses = `${inputClasses} appearance-none pr-10 py-3 leading-5`;
+    const textareaClasses = "w-full max-w-full px-3 py-3 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-colors box-border min-h-[100px] resize-none";
     const labelClasses = "block text-xs font-bold text-text-muted dark:text-slate-400 uppercase tracking-wider mb-1.5";
 
     return (
@@ -254,17 +296,20 @@ export const ReportForm: React.FC = () => {
                     <div className="space-y-4">
                         <div>
                             <label className={labelClasses}>Campus</label>
-                            <select
-                                value={campusId}
-                                onChange={e => setCampusId(e.target.value)}
-                                disabled={isEditing || !!searchParams.get('campusId') || campuses.length === 0 || role === 'campus_leader'}
-                                className={`${inputClasses} ${(isEditing || !!searchParams.get('campusId') || campuses.length === 0 || role === 'campus_leader') ? 'bg-gray-50 dark:bg-slate-800 text-gray-500' : ''}`}
-                            >
-                                <option value="" disabled>Selecione...</option>
-                                {campuses.length > 0 ? campuses.map(c => (
-                                    <option key={c.id} value={c.id}>{c.name}</option>
-                                )) : <option value="" disabled>Nenhum</option>}
-                            </select>
+                            <div className="relative">
+                                <select
+                                    value={campusId}
+                                    onChange={e => setCampusId(e.target.value)}
+                                    disabled={isEditing || !!searchParams.get('campusId') || campuses.length === 0 || role === 'campus_leader'}
+                                    className={`${selectClasses} ${(isEditing || !!searchParams.get('campusId') || campuses.length === 0 || role === 'campus_leader') ? 'bg-gray-50 dark:bg-slate-800 text-gray-500' : ''}`}
+                                >
+                                    <option value="" disabled>Selecione...</option>
+                                    {campuses.length > 0 ? campuses.map(c => (
+                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                    )) : <option value="" disabled>Nenhum</option>}
+                                </select>
+                                <ChevronDown size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            </div>
                         </div>
 
                         {/* Data */}
@@ -281,32 +326,39 @@ export const ReportForm: React.FC = () => {
                         {/* Culto */}
                         <div>
                             <label className={labelClasses}>Culto</label>
-                            <select
-                                value={time}
-                                onChange={e => setTime(e.target.value)}
-                                className={inputClasses}
-                            >
-                                <option value="09:30">MANHÃ</option>
-                                <option value="18:30">NOITE</option>
-                            </select>
+                            <div className="relative">
+                                <select
+                                    value={time}
+                                    onChange={e => setTime(e.target.value)}
+                                    className={selectClasses}
+                                >
+                                    <option value="09:30">MANHÃ</option>
+                                    <option value="18:30">NOITE</option>
+                                </select>
+                                <ChevronDown size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                            </div>
                         </div>
 
                         <div>
                             <label className={labelClasses}>Preletor</label>
                             <div className="flex gap-2">
-                                <select
-                                    value={preacherId}
-                                    onChange={e => setPreacherId(e.target.value)}
-                                    className={inputClasses}
-                                >
-                                    <option value="" disabled>Selecione...</option>
-                                    {preachers.map(p => (
-                                        <option key={p.id} value={p.id}>{p.name}</option>
-                                    ))}
-                                </select>
+                                <div className="relative flex-1">
+                                    <select
+                                        value={preacherId}
+                                        onChange={e => setPreacherId(e.target.value)}
+                                        className={selectClasses}
+                                    >
+                                        <option value="" disabled>Selecione...</option>
+                                        {preachers.map(p => (
+                                            <option key={p.id} value={p.id}>{p.name}</option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown size={18} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                                </div>
                                 <button
+                                    type="button"
                                     onClick={() => setShowAddPreacher(!showAddPreacher)}
-                                    className="bg-primary/10 text-primary hover:bg-primary hover:text-white px-3 rounded-lg transition-colors"
+                                    className="bg-primary/10 text-primary hover:bg-primary hover:text-white h-12 px-3 rounded-lg transition-colors flex items-center justify-center shrink-0"
                                 >
                                     <Plus size={20} />
                                 </button>
@@ -345,12 +397,23 @@ export const ReportForm: React.FC = () => {
                 <Card className="bg-green-50/50 dark:bg-green-900/10 border-green-100 dark:border-green-900/30">
                     <div className="flex items-center justify-between mb-2">
                         <label className="text-xs font-bold text-green-700 dark:text-green-400 uppercase tracking-widest">Voluntários</label>
-                        <button onClick={() => setShowVolunteerModal(true)} className="text-xs font-bold text-primary underline">EDITAR ÁREAS</button>
+                        <button type="button" onClick={() => setShowVolunteerModal(true)} className="text-xs font-bold text-primary underline">EDITAR ÁREAS</button>
                     </div>
                     <div className="flex items-center justify-between">
                         <span className="text-sm text-gray-500 dark:text-gray-400">Total na equipe</span>
-                        <span className="text-3xl font-bold text-green-700 dark:text-green-400">{totalVolunteers}</span>
+                        <span className="text-3xl font-bold tabular-nums text-green-700 dark:text-green-400">{totalVolunteers}</span>
                     </div>
+                    {matchingTeamSubmissions.length > 0 && (
+                        <p className="mt-2.5 pt-2.5 border-t border-green-200/60 dark:border-green-800/40 text-xs font-medium text-green-700 dark:text-green-300">
+                            Recebido das equipes:{' '}
+                            {matchingTeamSubmissions
+                                .map(sub => {
+                                    const areaName = volunteerAreas.find(a => a.id === sub.areaId)?.name || 'Área';
+                                    return `${areaName} (${sub.count})`;
+                                })
+                                .join(', ')}
+                        </p>
+                    )}
                 </Card>
 
                 {/* Total Display */}
@@ -365,7 +428,7 @@ export const ReportForm: React.FC = () => {
                     <textarea
                         value={notes}
                         onChange={e => setNotes(e.target.value)}
-                        className={`${inputClasses} min-h-[100px] resize-none`}
+                        className={textareaClasses}
                         placeholder="Algo especial aconteceu?"
                     />
                 </div>
@@ -413,7 +476,10 @@ export const ReportForm: React.FC = () => {
                 isOpen={showVolunteerModal}
                 onClose={() => setShowVolunteerModal(false)}
                 breakdown={volunteerBreakdown}
-                onChange={setVolunteerBreakdown}
+                onChange={(nextBreakdown) => {
+                    manualVolunteersKeyRef.current = currentSlotKey;
+                    setVolunteerBreakdown(nextBreakdown);
+                }}
             />
         </div>
     );

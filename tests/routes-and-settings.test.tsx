@@ -53,17 +53,32 @@ describe('ProtectedRoute', () => {
   it.each([
     'campus_leader' as const,
     'global_viewer' as const,
-    null,
   ])('redireciona usuário autenticado com role=%s para / ao tentar acessar rota de admin', (role) => {
     mockUseAuth.mockReturnValue({
       user: { id: 'u1', email: 'user@ina.org' },
       role,
       loading: false,
+      signOut: vi.fn(),
     });
 
     renderWithRouter('/admin-area', ['admin']);
 
     expect(screen.getByText('Página Dashboard')).toBeInTheDocument();
+    expect(screen.queryByText('Área Restrita Admin')).not.toBeInTheDocument();
+  });
+
+  it('exibe tela de aguardando liberação com botão SAIR quando usuário autenticado ainda não tem cargo (role=null)', () => {
+    mockUseAuth.mockReturnValue({
+      user: { id: 'u-new', email: 'novo@ina.org' },
+      role: null,
+      loading: false,
+      signOut: vi.fn(),
+    });
+
+    renderWithRouter('/admin-area', ['admin']);
+
+    expect(screen.getByText(/Aguardando liberação de acesso/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SAIR/i })).toBeInTheDocument();
     expect(screen.queryByText('Área Restrita Admin')).not.toBeInTheDocument();
   });
 

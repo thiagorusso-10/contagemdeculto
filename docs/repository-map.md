@@ -3,7 +3,7 @@
 > Atualizado em: 2026-12-16 | Objetivo: guia rápido para humanos e agentes editarem no lugar certo.
 
 ## Visão Geral & Stack
-- **O que faz:** PWA para registro de frequência de cultos e voluntários por campus da INA VLNT, com histórico, gráficos analíticos e gestão de equipe por perfil (`admin`, `global_viewer`, `campus_leader`).
+- **O que faz:** PWA para registro de frequência de cultos e voluntários por campus da INA VLNT, com histórico, gráficos analíticos e gestão de equipe por perfil (`admin`, `global_viewer`, `campus_leader`, `volunteer_coordinator`).
 - **Stack principal:** React 19, TypeScript 5.8, Vite 6 (`vite-plugin-pwa`), Tailwind CSS 3, React Router 7 (`HashRouter`), Recharts 3, Supabase (`@supabase/supabase-js`), Vitest 4, deploy na Vercel (`vercel.json`).
 
 ## Mapa de Pastas (código-fonte na raiz, sem `src/`)
@@ -23,7 +23,8 @@
   - `ReportForm.tsx`: criação/edição/exclusão de relatório de culto e detalhamento de voluntários.
   - `History.tsx`: histórico agrupado em acordeão (`Ano → Mês → Data`).
   - `Settings.tsx`: gestão de preletores, áreas de voluntários e exportação CSV (rota restrita a `admin`).
-  - `TeamManagement.tsx`: gestão de cargos/campus via RPC `get_users_management` e tabela `user_roles`.
+  - `TeamManagement.tsx`: gestão de cargos/campus/área via RPC `get_users_management` e tabela `user_roles`.
+  - `VolunteerPortal.tsx`: portal isolado (`/volunteers`) para coordenadores de voluntários (`volunteer_coordinator`) lançarem apenas a própria área (ex.: Mídia, Kids, Áudio) via RPCs `get_my_volunteer_portal_data` e `upsert_my_volunteer_submission`.
 - `components/`:
   - `ui/`: `Card.tsx`, `NeoButton.tsx`, `CounterInput.tsx`.
   - `charts/`: `AnalyticsModal.tsx`, `ExecutiveSummaryCards.tsx`, `WeeklyTrendChart.tsx`, `DemographicsPie.tsx`.

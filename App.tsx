@@ -11,8 +11,8 @@ import { Settings } from './pages/Settings';
 import { Login } from './pages/Login';
 import { History } from './pages/History';
 import { TeamManagement } from './pages/TeamManagement';
-
-type UserRole = 'admin' | 'global_viewer' | 'campus_leader';
+import { VolunteerPortal } from './pages/VolunteerPortal';
+import { UserRole } from './types';
 
 export function ProtectedRoute({
   children,
@@ -21,11 +21,37 @@ export function ProtectedRoute({
   children: React.ReactNode;
   allowedRoles?: UserRole[];
 }) {
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, signOut } = useAuth();
 
   if (loading) return <div className="dark:text-white p-4">Carregando...</div>;
   if (!user) return <Navigate to="/login" replace />;
-  if (allowedRoles && (!role || !allowedRoles.includes(role))) {
+
+  if (!role) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-primary-bg dark:bg-slate-900">
+        <div className="w-full max-w-md rounded-3xl bg-[#F8FAFC] dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 p-7 text-center shadow-xl space-y-4">
+          <h1 className="text-xl font-extrabold text-text-main dark:text-white">
+            Aguardando liberação de acesso
+          </h1>
+          <p className="text-sm text-text-muted dark:text-slate-300 leading-relaxed">
+            Sua conta (<strong className="text-text-main dark:text-white">{user.email}</strong>) ainda não possui um perfil atribuído. Peça ao administrador para configurar seu cargo em <strong>Gerenciar Equipe</strong>.
+          </p>
+          <button
+            type="button"
+            onClick={() => signOut()}
+            className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm uppercase tracking-wider transition-colors"
+          >
+            SAIR
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (allowedRoles && !allowedRoles.includes(role)) {
+    if (role === 'volunteer_coordinator') {
+      return <Navigate to="/volunteers" replace />;
+    }
     return <Navigate to="/" replace />;
   }
 
@@ -44,18 +70,23 @@ function App() {
                 <Route path="/login" element={<Login />} />
 
                 <Route path="/" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
                     <Dashboard />
                   </ProtectedRoute>
                 } />
                 <Route path="/history" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
                     <History />
                   </ProtectedRoute>
                 } />
                 <Route path="/campus/:id" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'global_viewer', 'campus_leader']}>
                     <CampusDetails />
+                  </ProtectedRoute>
+                } />
+                <Route path="/volunteers" element={
+                  <ProtectedRoute allowedRoles={['volunteer_coordinator']}>
+                    <VolunteerPortal />
                   </ProtectedRoute>
                 } />
                 <Route path="/report/new" element={

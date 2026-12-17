@@ -1,3 +1,5 @@
+export type UserRole = 'admin' | 'global_viewer' | 'campus_leader' | 'volunteer_coordinator';
+
 export interface Campus {
   id: string;
   name: string;
@@ -17,6 +19,16 @@ export interface VolunteerArea {
 // Map of AreaID -> Count
 export interface VolunteerBreakdown {
   [areaId: string]: number;
+}
+
+export interface VolunteerAreaSubmission {
+  id: string;
+  campusId: string;
+  date: string; // YYYY-MM-DD
+  serviceTime: string; // HH:MM
+  areaId: string;
+  count: number;
+  updatedAt: string;
 }
 
 export interface Report {
@@ -42,4 +54,5 @@ export interface AppState {
   preachers: Preacher[];
   volunteerAreas: VolunteerArea[];
   reports: Report[];
+  volunteerSubmissions: VolunteerAreaSubmission[];
 }

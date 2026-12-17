@@ -99,6 +99,7 @@ describe('ReportForm — INA KIDS unificado com preservação de lançamentos an
       campuses: [{ id: 'c1', name: 'INA Centro', color: 'bg-neo-yellow' }],
       preachers: [{ id: 'p1', name: 'Pr. Davi' }],
       volunteerAreas: [{ id: 'a1', name: 'Áudio' }],
+      volunteerSubmissions: [],
       reports: [legacyReport],
       addReport,
       updateReport,
